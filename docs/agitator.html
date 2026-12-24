@@ -14,10 +14,11 @@ button:hover{background:#465359}#start{background:#9df0af;color:#132119;font-wei
 <label>Probe °C <input id="probe" type="number" step="0.1" min="-55" max="125" value="23.5" placeholder="Offline"></label>
 <section><canvas id="oled" width="128" height="64"></canvas></section>
 <button id="down">↶ −</button><button id="push" style="touch-action:none;user-select:none">Encoder</button><button id="up">↷ +</button>
-<button id="start">Start / Stop</button>
+<button id="start" style="touch-action:none;user-select:none">Start</button>
 <p id="info"></p>
 <p>Change the simulated probe temperature or clear it to show a missing reading. Temperature is for display only. With A4988 EN grounded the real motor can stay energized at rest.</p>
-<p>Turn with the arrows or scroll on the display. Click Encoder or press Enter to select. Hold either for 2 seconds to zero the selected value. Space starts or stops the run.</p>
+<p>Turn with the arrows or scroll on the display. Click Encoder or press Enter to select. Hold either for 2 seconds to zero the selected value.</p>
+<p>Tap the green button or Space to start, pause or resume. Hold for 2 seconds to stop and reset the timer. In PLAY the clock keeps running at 0 RPM. Setting a nonzero speed restarts rotation automatically.</p>
 <p>Turn past TIME for presets and, during a run, pause or resume. Save stores speed and the full interval. Stop before loading. Presets stay in this browser when local storage is available.</p>
 <script>
 const font={}
@@ -94,6 +95,7 @@ try{
   Number.isInteger(x.rpm)&&Math.abs(x.rpm)<=999&&Number.isInteger(x.duration)&&x.duration>=0&&x.duration<=359999))slots=saved
 }catch{persistent=false}
 let state,rpm,duration,elapsed,runtime,field,edit,draft,last,menu,slot=0,choice,timer
+let runTimer=null,playOnRelease=false
 let lastTurn=-Infinity,previousDir=0,streak=0,changed=false
 function home(){
  cancelHold()
@@ -102,6 +104,7 @@ function home(){
  lastTurn=-Infinity
 }
 function demo(){
+ cancelRun()
  home()
  ;[state,rpm,duration,runtime,field]=[[0,0,0,0,0],[1,125,900,352000,0],[2,125,900,352000,0],
  [1,-5,0,83000,0],[0,125,88440,0,1]][$('demo').selectedIndex]
@@ -116,10 +119,10 @@ function draw(){
  ctx.putImageData(img,0,0)
  $('info').textContent=(menu?state?'Save the current settings. Stop to load a preset.':'Turn to choose, then press to confirm.':
  field===2?'Press to browse five presets.':field===3?'Press to '+(state===1?'pause.':'resume.'):
- edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Zero pauses a run. Press to finish.':
- 'Turn to select RPM, time or presets. Press to edit.'+(!rpm?' Set a nonzero speed to run.':''))+
+ edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Press to finish.':
+ 'Turn to select RPM, time or presets. Press to edit.'+(!rpm&&state!==1?' Set a nonzero speed to run.':''))+
  (persistent?'':' Storage unavailable. Presets last until reload.')
- $('start').disabled=!state&&!rpm
+ $('start').textContent=['Start','Pause','Resume'][state]
 }
 function stop(){home();state=runtime=elapsed=0;draw()}
 function sync(){
@@ -135,7 +138,6 @@ function sync(){
 }
 function setSpeed(r){
  rpm=Math.max(-999,Math.min(999,r))
- if(!rpm&&state===1)state=2
 }
 function reset(){
  if(!sync()||menu||field>1)return
@@ -149,7 +151,7 @@ function options(){
  return slots[slot]&&!state?['LOAD','SAVE','BACK']:['SAVE','BACK']
 }
 function turn(d){
- if(!d||timer||!sync())return
+ if(!d||timer||runTimer!==null||!sync())return
  if(menu===1)slot=(slot+d+6)%6
  else if(menu){
   const n=options().length
@@ -208,16 +210,29 @@ function press(){
  }
  draw()
 }
-function start(){
- if(!sync())return
- if(state)return stop()
- if(!rpm||menu)return
- if(edit&&field===1)duration=draft
+function cancelRun(){
+ clearTimeout(runTimer)
+ runTimer=null
+ playOnRelease=false
+}
+function runDown(){
+ if(runTimer!==null||!sync())return
+ cancelHold()
+ playOnRelease=state!==1&&!menu
+ if(state===1){state=2;home()}
+ runTimer=setTimeout(()=>{playOnRelease=false;stop()},2000)
+ draw()
+}
+function runUp(){
+ const play=playOnRelease
+ cancelRun()
+ if(!play||!sync()||!rpm||menu)return
+ if(!state&&edit&&field===1)duration=draft
  home();state=1;draw()
 }
 function cancelHold(){clearTimeout(timer);timer=null}
 function begin(){
- if(timer)return
+ if(timer||runTimer!==null)return
  timer=setTimeout(()=>{timer=null;reset()},2000)
 }
 function release(){if(timer){cancelHold();press()}}
@@ -225,8 +240,17 @@ $('push').onpointerdown=e=>{e.preventDefault();$('push').setPointerCapture(e.poi
 $('push').onpointerup=release
 $('push').onpointercancel=cancelHold
 $('push').oncontextmenu=e=>e.preventDefault()
-window.onblur=cancelHold
-$('start').onclick=start
+window.onblur=()=>{cancelHold();cancelRun()}
+$('start').onpointerdown=e=>{
+ if(e.button!==0||!e.isPrimary)return
+ e.preventDefault()
+ $('start').setPointerCapture(e.pointerId)
+ runDown()
+}
+$('start').onpointerup=e=>{if(e.isPrimary&&e.button===0)runUp()}
+$('start').onpointercancel=cancelRun
+$('start').oncontextmenu=e=>e.preventDefault()
+$('start').onclick=e=>{if(e.detail===0&&runTimer===null){runDown();runUp()}}
 $('up').onclick=()=>turn(1);$('down').onclick=()=>turn(-1)
 $('demo').onchange=demo
 $('probe').oninput=draw
@@ -234,9 +258,12 @@ $('oled').onwheel=e=>{e.preventDefault();turn(Math.sign(-e.deltaY))}
 document.onkeydown=e=>{
  if(['SELECT','INPUT'].includes(e.target.tagName))return
  if(e.key.startsWith('Arrow')){e.preventDefault();turn(['ArrowRight','ArrowUp'].includes(e.key)?1:-1)}
- if(['Enter',' '].includes(e.key)){e.preventDefault();if(!e.repeat)e.key===' '?start():begin()}
+ if(['Enter',' '].includes(e.key)){e.preventDefault();if(!e.repeat)e.key===' '?runDown():begin()}
 }
-document.onkeyup=e=>{if(e.key==='Enter')release()}
+document.onkeyup=e=>{
+ if(e.key==='Enter')release()
+ if(e.key===' ')runUp()
+}
 setInterval(()=>{if(state===1&&sync())draw()},200)
 demo()
 </script>

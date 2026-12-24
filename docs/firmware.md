@@ -71,7 +71,9 @@ If the write hashes passed but the board stays in `waiting for download`, leave 
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
 | [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
 
-The main loop polls inputs about every millisecond. Button edges require 20 ms stability. Both buttons must be released after boot, timeout, loss of display or a controller watchdog stop. This prevents a Stop press near expiry from starting another run when it finishes debouncing. The SuperMini uses two quadrature transitions per detent, calibrated on the bench. The DevKit profile retains four. Adjust edgesPerClick for a different encoder, encoderSign for knob direction or cwHigh for motor direction.
+The main loop polls inputs about every millisecond. Button edges require 20 ms stability. Both buttons must be released after boot, timeout, loss of display or a controller watchdog stop. This prevents a press near expiry from starting another run when it finishes debouncing. The SuperMini uses two quadrature transitions per detent, calibrated on the bench. The DevKit profile retains four. Adjust edgesPerClick for a different encoder, encoderSign for knob direction or cwHigh for motor direction.
+
+The separate run button pauses on the debounced down edge during PLAY. Only a short press that began in STOPPED or PAUSED on the main screen can start or resume on release. A two-second hold stops and clears progress, consuming the release. The run button has priority over the encoder. In PLAY a speed of zero suppresses STEP without changing state, so the countdown or continuous clock still advances. An explicit pause freezes both clocks until resumed. See the [operator guide](controls.md#front-panel).
 
 The display uses I²C0 at 400 kHz and probes 0x3C then 0x3D. A separate task receives the latest frame through a one-entry queue about every 60 ms. Only a complete frame enables controls. A transfer failure or 250 ms without a fresh frame stops the run. Recovery leaves the controller stopped. Internal pull-ups keep an empty bus idle. A connected display needs suitable [I²C pull-ups](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-reference/peripherals/i2c.html). A responding address alone cannot identify the panel or prove it is visible. If shifted, verify the controller and columnOffset. The photographed SSD1309 is the target. The older yarobot_control_unit boot example uses SSD1306 at 0x3C and its S3 pin assignments do not apply. The 1.3-inch SH1106 alternative is unverified and has no dedicated profile.
 
@@ -121,6 +123,7 @@ clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Imain tes
 /tmp/check-agitator
 bash -n tools/device.sh
 python -m unittest discover -s tests
+node tests/simulator.js
 python -m esptool --chip esp32c3 image_info build/lab_agitator.bin
 ```
 
