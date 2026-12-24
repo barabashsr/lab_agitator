@@ -35,6 +35,29 @@ The generated build/flash_args supplies the offsets. Bootloader starts at 0x0, p
 
 If the USB port cannot open, close serial monitors and check the port with `python -m serial.tools.list_ports -v` in the IDF environment. A workspace sandbox may prohibit device access even when the port is visible. Run in an authorized local terminal or local Codex chat with command approval. For a bootloader connection failure, hold BOOT, tap RESET and release BOOT. Check the port again before retrying.
 
+### Recovery if the native USB port opens but stays silent
+
+On the first bench flash, automatic reset and a BOOT/RST attempt returned no serial data. With VMOT off, disconnect USB for five seconds. Hold BOOT while reconnecting USB, then release BOOT after two seconds. Check the new port and USB serial number. In the IDF shell, use esptool 4.x with `--before no_reset` to preserve this download session.
+
+```bash
+python -m serial.tools.list_ports -v
+PORT=/dev/cu.usbmodem1101  # replace with the verified port
+python -m esptool --chip esp32c3 --port "$PORT" --before no_reset --after no_reset --no-stub flash_id
+```
+
+Confirm ESP32-C3, the expected MAC and at least 4 MB of flash before writing. Run from the repository root.
+
+```bash
+(cd build && python -m esptool --chip esp32c3 --port "$PORT" -b 460800 --before no_reset --after hard_reset write_flash @flash_args)
+```
+
+If the write hashes passed but the board stays in `waiting for download`, leave BOOT released. The following verifies all three regions against the build and requests a watchdog reset to boot the app. It does not rewrite flash. Skip it if the app already booted.
+
+```bash
+(cd build && python -m esptool --chip esp32c3 --port "$PORT" -b 460800 --before no_reset --after watchdog_reset verify_flash @flash_args)
+./tools/device.sh idle "$PORT"
+```
+
 ## Implementation map
 
 | File | Responsibility |
