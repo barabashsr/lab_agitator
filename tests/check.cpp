@@ -1,0 +1,80 @@
+#include "display.hpp"
+#include "motion.hpp"
+#include <cassert>
+#include <cstdio>
+
+int main() {
+    Controller c;
+    c.startStop(); assert(c.state==Stopped);
+    c.value={125,88440};
+    c.turn(1,0); c.reset();
+    assert(c.value.seconds==0 && c.value.speed==125);
+    c.startStop(); c.advance(5000);
+    assert(c.runtime==5000 && c.state==Playing);
+    c.press(); c.turn(-1,5000); c.press();
+    assert(c.target()==124);
+    c.turn(1,5010); c.press(); c.turn(1,5011); c.press();
+    assert(c.left()==5 && c.elapsed==0);
+    c.advance(1001); c.press(); c.advance(1000); c.press();
+    assert(c.left()==3); // no edit leaves countdown running
+    c.turn(1,6000); c.press(); c.press(); c.press();
+    assert(c.pendingSave==0 && c.value.seconds==5);
+    c.slots[0]=c.value; c.used[0]=true; c.pendingSave=-1;
+    c.turn(-1,6200); c.press(); c.advance(50000);
+    assert(c.state==Paused && c.left()==3 && c.target()==0);
+    c.press(); assert(!c.advance(2998)); assert(c.advance(1));
+    assert(c.state==Stopped && c.left()==5);
+    c.value={-4,9}; c.turn(-1,6300); c.press(); c.press();
+    assert(c.action()==Load); c.press();
+    assert(c.value.speed==124 && c.value.seconds==5 && c.target()==0);
+    c.startStop(); c.turn(1,6400); c.turn(1,6500); c.press(); c.press();
+    assert(c.action()==Save); c.press(); assert(c.action()==Cancel);
+    c.press(); assert(c.pendingSave<0);
+    c.press(); c.press(); c.turn(1,6600); c.press();
+    assert(c.pendingSave==0); c.pendingSave=-1;
+    c.reset(); assert(c.state==Paused && !c.value.speed);
+    c.press(); c.turn(-1,6700); c.press();
+    assert(c.value.speed==-1 && !c.target());
+    c.turn(-1,6800); c.press(); assert(c.target()==-1);
+    c.turn(1,6900); c.turn(1,7000); c.reset();
+    assert(c.value.seconds==0 && c.target()==-1);
+    c.startStop(); assert(c.state==Stopped);
+    Button b;
+    b.update(true,0);assert(b.update(true,2100)==Button::None);
+    b.update(false,2110);assert(b.update(false,2130)==Button::None);
+    b.update(true,2200); assert(b.update(true,2220)==Button::Down);
+    assert(b.update(true,4219)==Button::None && b.update(true,4220)==Button::Hold);
+    b.update(false,4230);assert(b.update(false,4250)==Button::None);
+    Encoder e{0};
+    int clicks=0;
+    for(int ab:{2,0,2,3,1,0}) clicks+=e.update(ab);
+    assert(clicks==1);
+    for(int ab:{1,3,2,0}) clicks+=e.update(ab);
+    assert(clicks==0);
+    Motion m;
+    for(int i=0;i<5;i++) assert(m.update(5,i*5)==i+1);
+    for(int i=0;i<10;i++) assert(m.update(-5,25+i*5)==4-i);
+    assert(!m.update(0,71));
+    for(int rpm:{1,5,10,125,cfg::maxSpeed}) {
+        Pulse p; int count=0; bool prev=false;
+        for(int i=0;i<60*cfg::tickHz;i++) {
+            bool high=p.tick(rpm*cfg::stepsPerRev*cfg::microsteps);
+            assert(!(prev&&high)); count+=high; prev=high;
+        }
+        assert(count==rpm*cfg::stepsPerRev*cfg::microsteps/10);
+        assert(!p.tick(0) && !p.phase);
+    }
+    Frame f;
+    for(int r:{-999,-1,0,1,999}) for(int s:{0,1,88440,359999}) {
+        c.value={r,s};c.stop();c.startStop();
+        for(int i=0;i<4;i++) {
+            f.render(c); c.press(); f.render(c); c.press(); c.turn(1,7100);
+        }
+        for(int j=0;j<=5;j++) {
+            c.slot=j; c.menu=Slots; f.render(c);
+            if(j<5) { c.menu=Actions; f.render(c); c.menu=Confirm; f.render(c); }
+        }
+        for(auto &page:f.pages) assert(page[0]==0x40);
+    }
+    puts("Control, input, motion and display checks passed.");
+}

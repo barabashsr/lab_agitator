@@ -1,0 +1,234 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agitator • 128 × 64</title>
+<style>
+body{background:#171d20;color:#edf2f2;font:16px/1.5 system-ui;max-width:620px;margin:5vh auto;padding:16px}
+canvas{width:100%;image-rendering:pixelated;display:block}
+section{padding:5%;background:#030806;border:1px solid #495456;border-radius:14px;margin:18px 0}
+button,select{font:inherit;background:#30393e;border:1px solid #526068;color:white;border-radius:8px;padding:10px 14px;cursor:pointer;margin:3px}
+button:hover{background:#465359}#start{background:#9df0af;color:#132119;font-weight:650}p{color:#bdcbce}h2{margin-bottom:8px}
+</style>
+<h2>Lab agitator</h2>
+
+<label>Try a scenario <select id="demo"><option>Stopped at zero</option><option>Timed run</option><option>Paused</option><option>Continuous reverse</option><option>24 h 34 min reset</option></select></label>
+<section><canvas id="oled" width="128" height="64"></canvas></section>
+<button id="down">↶ −</button><button id="push" style="touch-action:none;user-select:none">Encoder</button><button id="up">↷ +</button>
+<button id="start">Start / Stop</button>
+<p id="info"></p>
+<p>Turn with the arrows or scroll on the display. Click Encoder or press Enter to select. Hold either for 2 seconds to zero the selected value. Space starts or stops the run.</p>
+<p>Turn past TIME for presets and, during a run, pause or resume. Save stores speed and the full interval. Stop before loading. Presets stay in this browser when local storage is available.</p>
+<script>
+const font={}
+'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.: '.split('').forEach((c,i)=>font[c]=
+'3e4141413e 00427f4000 4261514946 2141454b31 1814127f10 2745454539 3c4a494930 0171090503 3649494936 064949291e 7e1111117e 7f49494936 3e41414122 7f4141221c 7f49494941 7f09090901 3e4149497a 7f0808087f 00417f4100 2040413f01 7f08142241 7f40404040 7f020c027f 7f0408107f 3e4141413e 7f09090906 3e4151215e 7f09192946 4649494931 01017f0101 3f4040403f 1f2040201f 3f4038403f 6314081463 0708700807 6151494543 0808080808 08083e0808 60 36 000000'.split(' ')[i].match(/../g).map(v=>parseInt(v,16)))
+function screen(){
+ const pixels=new Uint8Array(8192)
+ function box(x,y,w,h,v=1){for(let j=y;j<y+h;j++)pixels.fill(v,j*128+x,j*128+x+w)}
+ function label(s,x,y,k=1,align=0,v=1){
+  const w=(Array.from(s).reduce((a,c)=>a+font[c].length+1,0)-1)*k
+  x-=Math.floor(w*align)
+  for(const c of s){for(const col of font[c]){
+   for(let j=0;j<7;j++)if(col>>j&1)box(x,y+j*k,k,k,v)
+   x+=k
+  }x+=k}
+ }
+ box(0,0,128,11)
+ if(state===1){for(let i=0;i<7;i++)box(3,2+i,7-2*Math.abs(i-3),1,0)}
+ else if(state===2){box(3,2,2,7,0);box(7,2,2,7,0)}
+ else box(3,2,7,7,0)
+ label(['STOPPED','PLAY','PAUSED'][state],14,2,1,0,0)
+ const heading=menu?'PRESETS':field===2?'PRESETS':field===3?state===1?'PAUSE':'RESUME':
+  edit?field?'EDIT TIME':'EDIT RPM':rpm<0?'CCW':rpm>0?'CW':'--'
+ label(heading,125,2,1,1,0)
+ if(menu){
+  const item=slots[slot]
+  label(slot===5?'BACK':'P'+(slot+1),4,16,2)
+  if(slot!==5){
+   if(item){
+    label(speed(item.rpm)+' RPM',124,14,1,1)
+    label(item.duration?clock(item.duration):'CONTINUOUS',124,25,1,1)
+   }else label('EMPTY',124,19,1,1)
+  }
+  box(2,36,124,1)
+  label(menu===1?'TURN TO SELECT':menu===2?'ACTION':'OVERWRITE P'+(slot+1),64,40,1,.5)
+  box(0,51,128,13)
+  label(menu===1?slot===5?'EXIT':'PRESS FOR OPTIONS':options()[choice],64,54,1,.5,0)
+  return pixels
+ }
+ function row(i,y,h,name,value,k){
+  const focus=field===i,inv=focus&&edit
+  if(inv)box(0,y,128,h)
+  else if(focus)box(0,y+1,2,h-2)
+  label(name,5,y+Math.floor((h-7)/2),1,0,+!inv)
+  label(value,125,y+Math.floor((h-7*k)/2),k,1,+!inv)
+ }
+ const setting=field===1&&edit
+ const interval=setting?draft:duration
+ row(0,12,26,'RPM',speed(rpm),3)
+ row(1,39,18,setting?'SET':!state?'TIME':duration?'LEFT':'ELAP',
+     clock(setting?draft:duration?remaining():Math.floor(runtime/1000)),2)
+ if(!interval){
+  box(1,60,26,1);box(101,60,26,1)
+  label('CONTINUOUS',64,57,1,.5)
+ }else{
+  box(1,58,126,6);box(2,59,124,4,0)
+  if(!setting)box(3,60,Math.round(122*elapsed/(1000*duration)),2)
+ }
+ return pixels
+}
+const $=id=>document.getElementById(id)
+const speed=r=>(r>0?'+':'')+(r/10).toFixed(1)
+const clock=t=>[Math.floor(t/3600)%100,Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,'0')).join(':')
+const remaining=()=>duration-Math.floor(elapsed/1000)
+const key='lab-agitator.presets.v1'
+let slots=Array(5).fill(null),persistent=true
+try{
+ const saved=JSON.parse(localStorage.getItem(key))
+ if(Array.isArray(saved)&&saved.length===5&&saved.every(x=>x===null||
+  Number.isInteger(x.rpm)&&Math.abs(x.rpm)<=999&&Number.isInteger(x.duration)&&x.duration>=0&&x.duration<=359999))slots=saved
+}catch{persistent=false}
+let state,rpm,duration,elapsed,runtime,field,edit,draft,last,menu,slot=0,choice,timer
+let lastTurn=-Infinity,previousDir=0,streak=0,changed=false
+function home(){
+ cancelHold()
+ menu=choice=field=0
+ edit=changed=false
+ lastTurn=-Infinity
+}
+function demo(){
+ home()
+ ;[state,rpm,duration,runtime,field]=[[0,0,0,0,0],[1,125,900,352000,0],[2,125,900,352000,0],
+ [1,-5,0,83000,0],[0,125,88440,0,1]][$('demo').selectedIndex]
+ elapsed=duration?runtime:0
+ last=performance.now()
+ $('demo').blur()
+ draw()
+}
+function draw(){
+ const ctx=$('oled').getContext('2d'),img=ctx.createImageData(128,64)
+ screen().forEach((v,i)=>img.data.set(v?[102,255,124,255]:[3,8,6,255],4*i))
+ ctx.putImageData(img,0,0)
+ $('info').textContent=(menu?state?'Save the current settings. Stop to load a preset.':'Turn to choose, then press to confirm.':
+ field===2?'Press to browse five presets.':field===3?'Press to '+(state===1?'pause.':'resume.'):
+ edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Zero pauses a run. Press to finish.':
+ 'Turn to select RPM, time or presets. Press to edit.'+(!rpm?' Set a nonzero speed to run.':''))+
+ (persistent?'':' Storage unavailable. Presets last until reload.')
+ $('start').disabled=!state&&!rpm
+}
+function stop(){home();state=runtime=elapsed=0;draw()}
+function sync(){
+ const now=performance.now(),delta=now-last
+ last=now
+ if(state!==1)return true
+ runtime+=delta
+ if(duration){
+  elapsed+=delta
+  if(elapsed>=duration*1000){stop();return false}
+ }
+ return true
+}
+function setSpeed(r){
+ rpm=Math.max(-999,Math.min(999,r))
+ if(!rpm&&state===1)state=2
+}
+function reset(){
+ if(!sync()||menu||field>1)return
+ if(field===0)setSpeed(0)
+ else duration=draft=elapsed=0
+ edit=false
+ draw()
+}
+function options(){
+ if(menu===3)return ['CANCEL','OVERWRITE']
+ return slots[slot]&&!state?['LOAD','SAVE','BACK']:['SAVE','BACK']
+}
+function turn(d){
+ if(!d||timer||!sync())return
+ if(menu===1)slot=(slot+d+6)%6
+ else if(menu){
+  const n=options().length
+  choice=(choice+d+n)%n
+ }else if(!edit){
+  const n=state?4:3
+  field=(field+d+n)%n
+ }else{
+  const now=performance.now()
+  streak=now-lastTurn<160&&previousDir===d?streak+1:0
+  lastTurn=now;previousDir=d
+  if(field){
+   const step=streak>=20?3600:streak>=10?300:streak>=5?60:5
+   draft=Math.max(0,Math.min(359999,draft+d*step))
+   changed=true
+  }else{
+   const next=rpm+d*(streak>=6?10:1)
+   setSpeed(next*rpm<0?0:next)
+  }
+ }
+ draw()
+}
+function presetPress(){
+ if(menu===1){
+  if(slot===5){home();slot=0}
+  else{menu=2;choice=0}
+  return
+ }
+ const action=options()[choice]
+ if(action==='BACK'||action==='CANCEL'){menu=1;choice=0;return}
+ if(action==='SAVE'&&slots[slot]){menu=3;choice=0;return}
+ if(action==='LOAD'){
+  if(state)return
+  ;({rpm,duration}=slots[slot])
+ }else{
+  slots[slot]={rpm,duration}
+  try{localStorage.setItem(key,JSON.stringify(slots));persistent=true}catch{persistent=false}
+ }
+ home()
+}
+function press(){
+ if(!sync())return
+ if(menu)presetPress()
+ else if(field===2){menu=1;choice=0}
+ else if(field===3){
+  if(state===1)state=2
+  else if(rpm)state=1
+  else field=0
+ }else{
+  lastTurn=-Infinity
+  if(field===1){
+   if(!edit){draft=remaining();changed=false}
+   else if(changed){duration=draft;elapsed=0}
+  }
+  edit=!edit
+ }
+ draw()
+}
+function start(){
+ if(!sync())return
+ if(state)return stop()
+ if(!rpm||menu)return
+ if(edit&&field===1)duration=draft
+ home();state=1;draw()
+}
+function cancelHold(){clearTimeout(timer);timer=null}
+function begin(){
+ if(timer)return
+ timer=setTimeout(()=>{timer=null;reset()},2000)
+}
+function release(){if(timer){cancelHold();press()}}
+$('push').onpointerdown=e=>{e.preventDefault();$('push').setPointerCapture(e.pointerId);begin()}
+$('push').onpointerup=release
+$('push').onpointercancel=cancelHold
+$('push').oncontextmenu=e=>e.preventDefault()
+window.onblur=cancelHold
+$('start').onclick=start
+$('up').onclick=()=>turn(1);$('down').onclick=()=>turn(-1)
+$('demo').onchange=demo
+$('oled').onwheel=e=>{e.preventDefault();turn(Math.sign(-e.deltaY))}
+document.onkeydown=e=>{
+ if(e.target.tagName==='SELECT')return
+ if(e.key.startsWith('Arrow')){e.preventDefault();turn(['ArrowRight','ArrowUp'].includes(e.key)?1:-1)}
+ if(['Enter',' '].includes(e.key)){e.preventDefault();if(!e.repeat)e.key===' '?start():begin()}
+}
+document.onkeyup=e=>{if(e.key==='Enter')release()}
+setInterval(()=>{if(state===1&&sync())draw()},200)
+demo()
+</script>

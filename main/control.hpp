@@ -1,0 +1,143 @@
+#pragma once
+#include "config.hpp"
+#include <algorithm>
+#include <cstdint>
+
+struct Setting {
+    int speed=0, seconds=0;
+    bool valid() const {
+        return speed>=-cfg::maxSpeed && speed<=cfg::maxSpeed && seconds>=0 && seconds<=359999;
+    }
+};
+enum State {Stopped, Playing, Paused};
+enum Field {RPM, Time, Presets, Pause};
+enum Menu {Home, Slots, Actions, Confirm};
+enum Action {Load, Save, Back, Cancel, Overwrite};
+
+struct Controller {
+    State state=Stopped;
+    Field field=RPM;
+    Menu menu=Home;
+    Setting value, slots[5];
+    bool used[5]={}, edit=false, changed=false;
+    int slot=0, choice=0, draft=0, streak=0, lastDir=0;
+    int64_t elapsed=0, runtime=0, lastTurn=0;
+    int pendingSave=-1;
+    int left() const { return value.seconds-int(elapsed/1000); }
+    int target() const { return state==Playing ? value.speed : 0; }
+    void home() {
+        menu=Home; field=RPM; edit=changed=false; lastDir=choice=0;
+    }
+    void stop() { state=Stopped; elapsed=runtime=0; home(); }
+    void startStop() {
+        if(state!=Stopped) {stop(); return;}
+        if(!value.speed || menu!=Home) return;
+        if(edit && field==Time) value.seconds=draft;
+        home(); state=Playing;
+    }
+    bool advance(int64_t ms) {
+        if(state!=Playing) return false;
+        runtime+=ms;
+        if(value.seconds && (elapsed+=ms)>=value.seconds*1000LL) {
+            stop(); return true;
+        }
+        return false;
+    }
+    void setSpeed(int s) {
+        value.speed=std::clamp(s,-cfg::maxSpeed,cfg::maxSpeed);
+        if(!value.speed && state==Playing) state=Paused;
+    }
+    void reset() {
+        if(menu!=Home || field>Time) return;
+        if(field==RPM) setSpeed(0);
+        else value.seconds=draft=elapsed=0;
+        edit=false;
+    }
+    bool canLoad() const { return state==Stopped && slot<5 && used[slot]; }
+    Action action() const {
+        if(menu==Confirm) return choice ? Overwrite : Cancel;
+        if(canLoad() && choice==0) return Load;
+        return choice==int(canLoad()) ? Save : Back;
+    }
+    void turn(int d,int64_t now) {
+        if(menu==Slots) slot=(slot+6+d)%6;
+        else if(menu!=Home) {
+            int n=menu==Actions && canLoad()?3:2;
+            choice=(choice+n+d)%n;
+        } else if(!edit) {
+            int n=state==Stopped?3:4;
+            field=Field((int(field)+n+d)%n);
+        } else {
+            streak=lastDir==d && now-lastTurn<160 ? std::min(streak+1,20) : 0;
+            lastDir=d; lastTurn=now;
+            if(field==Time) {
+                int step=streak>=20?3600:streak>=10?300:streak>=5?60:5;
+                draft=std::clamp(draft+d*step,0,359999);
+                changed=true;
+            } else {
+                int next=value.speed+d*(streak>=6?10:1);
+                setSpeed(next*value.speed<0?0:next);
+            }
+        }
+    }
+    void press() {
+        if(menu==Slots) {
+            if(slot==5) { home(); slot=0; }
+            else { menu=Actions; choice=0; }
+        } else if(menu!=Home) {
+            switch(action()) {
+            case Back: case Cancel: menu=Slots; choice=0; break;
+            case Load: value=slots[slot]; home(); break;
+            case Save:
+                if(used[slot]) { menu=Confirm; choice=0; break; }
+                [[fallthrough]];
+            case Overwrite: pendingSave=slot; home(); break;
+            }
+        } else if(field==Presets) { menu=Slots; choice=0; }
+        else if(field==Pause) {
+            if(state==Playing) state=Paused;
+            else if(value.speed) state=Playing;
+            else field=RPM;
+        } else {
+            lastDir=0;
+            if(field==Time) {
+                if(!edit) { draft=left(); changed=false; }
+                else if(changed) { value.seconds=draft; elapsed=0; }
+            }
+            edit=!edit;
+        }
+    }
+};
+
+// A complete quadrature cycle produces one detent. Opposite edges cancel bounce.
+struct Encoder {
+    int prev, sum=0;
+    int update(int ab) {
+        static constexpr int delta[]={0,-1,1,0,1,0,0,-1,-1,0,0,1,0,1,-1,0};
+        if((prev^ab)==3) sum=0;
+        sum+=delta[prev*4+ab]; prev=ab;
+        if(sum>=cfg::edgesPerClick || sum<=-cfg::edgesPerClick) {
+            int d=sum>0?1:-1; sum=0; return d*cfg::encoderSign;
+        }
+        return 0;
+    }
+};
+
+struct Button {
+    enum Event {None, Down, Click, Hold};
+    bool raw=true, down=true, consumed=true;
+    int64_t since=0, pressed=0;
+    void cancel() { consumed=true; }
+    Event update(bool low,int64_t now) {
+        if(low!=raw) {raw=low; since=now;}
+        if(raw!=down && now-since>=20) {
+            down=raw;
+            if(down) { consumed=false; pressed=now; return Down; }
+            if(!consumed) return Click;
+        }
+        if(raw && down && !consumed && now-pressed>=2000) {
+            consumed=true; return Hold;
+        }
+        return None;
+    }
+};

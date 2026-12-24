@@ -1,0 +1,76 @@
+# Firmware, build and test
+
+## Toolchain
+
+The project uses native ESP-IDF 5.4, C++ and the ESP32-C3 target. No Arduino, PlatformIO or external display library is required. The local SDK reports v5.4-dirty. It was used as found. Its RISC-V GCC is 14.2.0 and esptool is 4.11.0. The installed SDK lives in a sibling project. Run these commands from the repository root in a fresh shell on this Mac.
+
+```bash
+export IDF_COMPONENT_MANAGER=0
+source ../esp/v5.4/esp-idf/export.sh
+idf.py -G 'Unix Makefiles' build
+```
+
+Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default profile is SuperMini. The alternate DevKitM-1 build is only for a USB-UART bridge board with GPIO18 wired to Start/Stop.
+
+```bash
+idf.py -B build-devkit -G 'Unix Makefiles' -DAGITATOR_DEVKIT=ON build
+```
+
+## Flashing the SuperMini
+
+Disconnect motor power and leave USB connected. The standard build produces a bootloader, partition table and app. The helper uses the default build directory. It selects a single Espressif native USB serial port by VID/PID, asks esptool to verify ESP32-C3 and checks that flash is at least 4 MB. A check can reset the chip. Only flash writes the board.
+
+```bash
+./tools/device.sh check
+./tools/device.sh flash
+```
+
+If several boards are connected, specify the correct current port as the second argument, for example `./tools/device.sh flash /dev/cu.usbmodem1101`. The helper first looks in the active IDF Python environment, then the locally discovered Python 3.14 environment, then Python 3 on PATH. It expects esptool 4.x and pyserial.
+
+The generated build/flash_args supplies the offsets. Bootloader starts at 0x0, partitions at 0x8000 and app at 0x10000. Flash uses DIO, 80 MHz, 4 MB and 460800 baud. The normal flash does not request a full erase. It replaces the existing bootloader, partition table and application. Existing data from an unrelated partition layout is not guaranteed to survive. No full erase is needed for routine updates.
+
+If the USB port cannot open, close serial monitors and check the port with `python -m serial.tools.list_ports -v` in the IDF environment. A workspace sandbox may prohibit device access even when the port is visible. Run in an authorized local terminal or local Codex chat with command approval. For a bootloader connection failure, hold BOOT, tap RESET and release BOOT. Check the port again before retrying.
+
+## Implementation map
+
+| File | Responsibility |
+|---|---|
+| [config.hpp](../main/config.hpp) | Pin assignments, polarity, encoder edges, motor scaling, ramp, OLED column offset |
+| [control.hpp](../main/control.hpp) | Controller state, timer, presets menu, accelerated encoder, button debounce and hold |
+| [motion.hpp](../main/motion.hpp) | Signed speed ramp and fractional pulse accumulator |
+| [display.hpp](../main/display.hpp) | Layout A, 5×7 glyphs, 128×64 one-bit page buffer |
+| [main.cpp](../main/main.cpp) | GPIO, GPTimer interrupt, I²C display task, NVS and main loop |
+| [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
+| [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
+
+The main loop polls inputs about every millisecond. Button edges require 20 ms stability. A held button at boot must be released before use. The encoder expects four quadrature transitions per detent. Change edgesPerClick to 2 for a two-edge model. Adjust encoderSign or cwHigh if the physical directions are reversed.
+
+The display uses I²C0 at 400 kHz and probes 0x3C then 0x3D. A separate task receives the latest frame through a one-entry queue about every 60 ms. Failed transfers clear the online flag, stop the run and trigger retries. A responding address alone cannot identify the panel or prove it is visible. If shifted, verify the controller and columnOffset. The photographed SSD1309 is the target. The older yarobot_control_unit boot example uses SSD1306 at 0x3C and its S3 pin assignments do not apply. The 1.3-inch SH1106 alternative is unverified and has no dedicated profile.
+
+Preset slots use NVS namespace agitator, keys p1 through p5. Each holds two signed 32-bit integers in order, speed in tenths of RPM and interval in seconds. Invalid length or out-of-range values are ignored. Only confirmed saves write flash. NVS failure leaves normal operation available without persistent saving. The firmware does not automatically erase NVS.
+
+## Motion calibration
+
+Default direct drive uses 200 full steps per revolution and 16 microsteps per step. A 0.9° motor instead requires 400 steps per revolution. Set stepsPerRev, microsteps and maxSpeed together in config.hpp. Set carrier jumpers physically to match. The static check limits pulse rate to less than half the timer tick frequency.
+
+`STEP Hz = abs(RPM) × stepsPerRev × microsteps / 60`
+
+| RPM | Expected average STEP frequency |
+|---:|---:|
+| 0.1 | 5.333 Hz |
+| 1.0 | 53.333 Hz |
+| 12.5 | 666.667 Hz |
+| 99.9 | 5328 Hz |
+
+GPTimer requests a 20 kHz interrupt. The accumulator emits a one-tick STEP pulse, nominally 50 µs high. Individual intervals are quantized to 50 µs. The direction and enable outputs settle for 2 ms before pulses. The command ramps by 0.1 RPM every 5 ms, nominally 20 RPM/s. Stop, timeout and pause cut pulses and disable the driver immediately on processing. Shaft coast, missed steps, stalls and driver faults are not measured. The interrupt can also disable a nonzero pulse stream if the main loop stops updating for roughly 250 ms while interrupts continue. These software checks cannot replace a hardware cutoff.
+
+## Reproducible checks
+
+```bash
+clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Imain tests/check.cpp -o /tmp/check-agitator
+/tmp/check-agitator
+bash -n tools/device.sh
+python -m esptool --chip esp32c3 image_info build/lab_agitator.bin
+```
+
+Host checks exercise signed speeds, acceleration through zero, exact simulated pulse counts over a minute, button holds, quadrature bounce, timed and continuous operation, pause, live edits, preset actions and framebuffer rendering. They do not measure interrupt jitter, electrical timing, actual flash persistence or mechanical performance. Complete the [bench checklist](wiring.md) after uploading.
