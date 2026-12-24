@@ -52,6 +52,10 @@ On a bare encoder, also connect the second switch terminal to GND. Check the [di
 
 If the OLED is blank, run `./tools/device.sh monitor`. With `oled=offline` the controller ignores commands. Check power, common ground, SDA/SCL, pull-ups and interface selection with power disconnected. If an address appears, the module acknowledged a frame. Check its controller model, reset circuit and orientation. The `enc` count and `push` flag can help check the encoder independently.
 
+### Checking for skipped clicks
+
+With VMOT off, leave STOPPED on the main screen without editing. Run `./tools/device.sh monitor` and note `enc`. Turn 12 clicks clockwise, pause to check the count, then turn 12 clicks back. Expect the count to increase by 12 and return to the original value. Try both slow and brisk turns. This avoids RPM acceleration and leaves saved settings alone. If `enc_bad` rises, check the CLK, DT and ground connections with power disconnected. If `enc_drop` rises, the input queue filled. Report both counters and the actual click count.
+
 ## DS18B20 temperature probe
 
 Use **one three-wire DS18B20**. Follow the probe's own pin labels or cable documentation. Wire colours vary. Disconnect USB and motor power first.
