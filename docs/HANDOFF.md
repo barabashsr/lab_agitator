@@ -18,6 +18,7 @@ The user reported that the motor worked on `c6ba4a5`. The presets and encoder up
 - At 60002 ms the first automatic settings save succeeded. During PLAY, the countdown crossed the next minute check from 00:05:56 to 00:05:55 while `autosaves=1` remained unchanged. The pulse counter advanced by 1168 per second at steady speed. A tap paused at 00:05:51 and 69152 commands. Resuming continued the countdown.
 - The user selected STOP+LOAD while paused with 00:05:45 left. The controller returned to STOPPED with the full 00:06:50 and the pulse count remained at 74438. A watchdog reset without reflashing restored −21.9 RPM and 00:06:50 from NVS. USB showed `restored=1 autosaves=0`, two presets, STOPPED, zero pulses and OLED 0x3C. The idle check passed. A full power disconnection was not needed for this reset test.
 - The user reported occasional missed turns. On `1b53f40`, a 12-click clockwise test counted 12. That build already ran at 160 MHz with automatic power management disabled. On `4370f80`, both encoder channels use interrupts and input events request an immediate OLED refresh. The [encoder check](wiring.md#checking-for-skipped-clicks) uses the USB counters `enc`, `enc_bad` and `enc_drop`. All three flash regions matched. The idle check passed with −21.9 RPM, 00:06:50, both presets, zero pulses and no encoder errors.
+- On the same boot, the USB monitor reconnected partway through the return turn. It captured seven consecutive counterclockwise detents from `enc=8` to `enc=1`. Every reported selection matched the count. Both `enc_bad` and `enc_drop` stayed at zero. The controller stayed STOPPED with zero motor pulses. The final count was one above the original zero. The clockwise leg and reversal were outside the capture, so the cause of the difference is unknown.
 
 ## Wiring
 
@@ -35,7 +36,7 @@ The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0
 
 ## Continue here
 
-1. Complete the [12-click check in each direction](wiring.md#checking-for-skipped-clicks) on `4370f80` with VMOT off. The first three minutes of USB readings showed zero input after flashing. Physical click detection on the new build still needs confirmation.
+1. The user deferred further encoder testing. If missed turns recur, start USB monitoring before the [12-click check in each direction](wiring.md#checking-for-skipped-clicks) and record the initial, turnaround and final counts.
 2. When a temperature probe is available, check the reading and its response to gentle warming. The probe is optional.
 3. With VMOT still off, check automatic timeout and live edits on this build. The button and preset tests above were performed with USB only.
 4. The user confirmed [1A, 1B, 2A and 2B motor outputs](wiring.md#motor-leads), consistent with the reported A4988. Set MS1, MS2 and MS3 high for 1/16 microstepping. Check the [motor supply and capacitor](wiring.md#choosing-a-motor-supply), step angle, winding pairs, current limit, logic levels, EN grounded and mechanical guarding. The defaults assume 1.8° and the pictured 2.42-inch SSD1309. Follow the [unloaded tests](wiring.md#driver-and-motor) with the wire removed.
