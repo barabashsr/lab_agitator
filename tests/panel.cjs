@@ -198,9 +198,16 @@ let c;try {
   for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Команда выполнена'),null,{timeout:6500})
  }
  async function exercise(){
+  const thumb=()=>page.locator('#speedRange').evaluate(el=>
+   (el.getBoundingClientRect().width-24)*(el.value-el.min)/(el.max-el.min));
   await page.fill('#rpm','0,3');
+  const startX=await thumb();
   await page.click('#less');assert.equal(await page.inputValue('#rpm'),'0,2');
-  await page.click('#more');await page.click('#reverse');assert.equal(await page.inputValue('#rpm'),'-0,3');
+  const lowerX=await thumb();assert(startX-lowerX>3);
+  assert.equal(await page.getAttribute('#fineScale','aria-pressed'),'true');
+  await page.click('#more');assert(await thumb()-lowerX>3);
+  await page.click('#fullScale');assert.equal(await page.getAttribute('#speedRange','max'),'999');
+  await page.click('#reverse');assert.equal(await page.inputValue('#rpm'),'-0,3');
   await page.click('#zeroSpeed');assert.equal(await page.inputValue('#speedRange'),'0');
   await page.focus('#speedRange');
   for(let i=0;i<3;i++)await page.keyboard.press('ArrowRight');

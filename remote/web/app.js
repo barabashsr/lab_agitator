@@ -131,12 +131,26 @@ function readSpeed(){
  const raw=$('rpm').value.trim().replace(',','.').replace('−','-');
  return /^[+-]?\d{1,2}(?:\.\d)?$/.test(raw)?Math.round(Number(raw)*10):null;
 }
+const slider=$('speedRange');
+const scaleLabels=document.querySelectorAll('.scale span');
+function setScale(fine,center,anchor=25){
+ // Fifty 0.1 RPM steps keep a single nudge visible on a phone.
+ const min=fine?clamp(center-anchor,-999,949):-999;
+ const max=fine?min+50:999;
+ slider.min=min;slider.max=max;
+ $('fineScale').setAttribute('aria-pressed',String(fine));
+ $('fullScale').setAttribute('aria-pressed',String(!fine));
+ [min,(min+max)/2,max].forEach((value,i)=>{
+  scaleLabels[i].textContent=value?rpmString(value).replace('-','−'):'0';
+ });
+}
 function displaySpeed(n){
- $('speedRange').value=n;
- $('speedRange').setAttribute('aria-valuetext',rpmString(n)+' об/мин');
- const p=50+50*n/999;
- $('speedRange').style.setProperty('--from',Math.min(p,50)+'%');
- $('speedRange').style.setProperty('--to',Math.max(p,50)+'%');
+ if(n<+slider.min||n>+slider.max)setScale(false);
+ slider.value=n;
+ slider.setAttribute('aria-valuetext',rpmString(n)+' об/мин');
+ const percent=v=>clamp(100*(v-slider.min)/(slider.max-slider.min),0,100);
+ slider.style.setProperty('--from',percent(Math.min(n,0))+'%');
+ slider.style.setProperty('--to',percent(Math.max(n,0))+'%');
  $('less').disabled=n<=-999;
  $('more').disabled=n>=999;
 }
@@ -146,17 +160,29 @@ function writeSpeed(n){
  displaySpeed(n);
 }
 function editSpeed(n){dirty=true;writeSpeed(n)}
+function nudge(delta){
+ const n=readSpeed()??+slider.value;
+ // Keep the thumb near its previous position as the scale zooms in.
+ if(+slider.max-slider.min>50)setScale(true,n,Math.round((n+999)*50/1998));
+ if(n+delta<+slider.min||n+delta>+slider.max)setScale(true,n);
+ editSpeed(n+delta);
+}
+for(const id of ['fullScale','fineScale'])$(id).onclick=()=>{
+ const n=Number(slider.value);
+ setScale(id==='fineScale',n);
+ displaySpeed(n);
+};
 $('rpm').onfocus=e=>e.target.select();
 $('rpm').oninput=()=>{dirty=true;const n=readSpeed();if(n!==null)displaySpeed(n)};
 $('rpm').onblur=()=>{const n=readSpeed();if(n!==null)writeSpeed(n)};
 $('rpm').onkeydown=e=>{
  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
-  e.preventDefault();editSpeed((readSpeed()??0)+(e.key==='ArrowUp'?1:-1));
+  e.preventDefault();nudge(e.key==='ArrowUp'?1:-1);
  }
 };
 $('speedRange').oninput=e=>editSpeed(Number(e.target.value));
-$('less').onclick=()=>editSpeed((readSpeed()??0)-1);
-$('more').onclick=()=>editSpeed((readSpeed()??0)+1);
+$('less').onclick=()=>nudge(-1);
+$('more').onclick=()=>nudge(1);
 $('reverse').onclick=()=>editSpeed(-(readSpeed()??0));
 $('zeroSpeed').onclick=()=>editSpeed(0);
 function readTime(){

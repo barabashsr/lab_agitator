@@ -48,6 +48,9 @@
 .stepper{display:flex;align-items:center;min-width:0;gap:4px}
 .stepper button{width:44px;min-height:44px;padding:0;font:500 24px/1 system-ui}
 .stepper input{width:88px;margin:0;text-align:center;padding:6px;color:#6ce4cc;font-size:21px;font-weight:600;min-height:44px}
+.zoom{display:flex;gap:3px;background:#101b27;padding:3px;border-radius:11px;margin-top:12px}
+.zoom button{font-size:14px;min-height:34px;padding:4px;background:transparent;color:#a6bacd;border:0;border-radius:8px}
+.zoom button[aria-pressed=true]{color:#6ce4cc;background:#233c49}
 #speedRange{--from:50%;--to:50%;appearance:none;display:block;margin:4px 0 0;padding:0 0;border:0;background:transparent;min-height:38px;cursor:pointer;touch-action:pan-y}
 #speedRange::-webkit-slider-runnable-track{height:6px;border-radius:4px;background:linear-gradient(to right,#44586a var(--from),#6ce4cc var(--from) var(--to),#44586a var(--to))}
 #speedRange::-moz-range-track{height:6px;border-radius:4px;background:linear-gradient(to right,#44586a var(--from),#6ce4cc var(--from) var(--to),#44586a var(--to))}
