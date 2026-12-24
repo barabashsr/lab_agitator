@@ -10,7 +10,9 @@ source ../esp/v5.4/esp-idf/export.sh
 idf.py -G 'Unix Makefiles' build
 ```
 
-Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default profile is SuperMini. The alternate DevKitM-1 build is only for a USB-UART bridge board with GPIO18 wired to Start/Stop.
+Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default [SuperMini wiring](wiring.md#all-connections) groups the OLED and A4988 on GPIO0–4 and the controls on GPIO5–7 and GPIO10. Check the wiring before replacing an older build, especially the new Start/Stop assignment on GPIO10.
+
+The alternate DevKitM-1 build is only for a USB-UART bridge board. It retains SDA/SCL on 0/1, STEP/DIR/EN on 3/4/5, CLK/DT/SW on 6/7/10 and Start/Stop on 18.
 
 ```bash
 idf.py -B build-devkit -G 'Unix Makefiles' -DAGITATOR_DEVKIT=ON build

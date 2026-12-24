@@ -2,6 +2,26 @@
 
 Use the numbers printed on the **ESP32-C3 SuperMini**. They are GPIO numbers, independent of the order of the headers. Disconnect USB and motor power before rewiring. The [firmware configuration](../main/config.hpp) is the source of truth.
 
+## All connections
+
+| GPIO0–4 side | Device | Opposite side | Device |
+|---|---|---|---|
+| 0 | OLED SDA | 5 | Encoder CLK |
+| 1 | OLED SCL / SCK | 6 | Encoder DT |
+| 2 | A4988 EN / ENABLE | 7 | Encoder SW |
+| 3 | A4988 STEP | 8, 9 | Leave free for boot |
+| 4 | A4988 DIR | 10 | Start/Stop button |
+| | | 20, 21 | UART, leave free |
+
+**If you used the earlier wiring, move encoder SW from GPIO10 to GPIO7 before testing.** GPIO10 now starts and stops the motor. Move CLK from 6 to 5, DT from 7 to 6, A4988 EN from 5 to 2 with its pull-up, and the Start/Stop button from 20 to 10. OLED, STEP and DIR keep their original pins.
+
+- **GPIO2** connects directly to A4988 EN. Fit a **10 kΩ resistor between that signal and 3V3**. GPIO2 is a [boot pin that should read high at reset](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html#strapping-pins). High also [disables the A4988 outputs](https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf). Check for a carrier jumper or pull-down that could hold EN low. Leave the ESP32 reset/EN pin alone.
+- **GPIO3 and GPIO4** each need a separate 10 kΩ resistor to GND for defined STEP and DIR levels at boot.
+- **GPIO5, GPIO6, GPIO7 and GPIO10** have internal pull-ups. Connect the separate normally open Start/Stop button between GPIO10 and GND. Leave GPIO10 open if the button is absent.
+- **3V3 and GND** supply compatible logic modules. Join the encoder, switches, OLED, driver logic and motor supply grounds. Keep motor current out of the SuperMini ground wiring. Leave GPIO18/19 for native USB.
+
+The optional [DevKitM-1 build](firmware.md#toolchain) has its own pin map. Use the SuperMini build with this wiring.
+
 ## OLED and encoder first
 
 Leave the driver, motor supply and Start/Stop disconnected for this check. Follow the labels on each module. Pin order varies.
@@ -16,9 +36,9 @@ SuperMini                       I²C OLED
 SuperMini                       Encoder
       GND ───────────────────── GND / common
       3V3 ───────────────────── + / VCC  (breakout only)
-        6 ───────────────────── CLK / A
-        7 ───────────────────── DT / B
-       10 ───────────────────── SW
+        5 ───────────────────── CLK / A
+        6 ───────────────────── DT / B
+        7 ───────────────────── SW
 ```
 
 On a bare encoder, also connect the second switch terminal to GND. Check the [display voltage and I²C configuration](#display-and-controls) before connecting USB.
@@ -30,24 +50,6 @@ On a bare encoder, also connect the second switch terminal to GND. Check the [di
 
 If the OLED is blank, run `./tools/device.sh monitor`. With `oled=offline` the controller ignores commands. Check power, common ground, SDA/SCL, pull-ups and interface selection with power disconnected. If an address appears, the module acknowledged a frame. Check its controller model, reset circuit and orientation. The `enc` count and `push` flag can help check the encoder independently.
 
-## All connections
-
-| SuperMini | Connection | Notes |
-|---|---|---|
-| 0 | OLED SDA | I²C data |
-| 1 | OLED SCL or SCK | I²C clock, 400 kHz |
-| 3 | Driver STEP | Rising edge, add 10 kΩ to ground to define idle during boot |
-| 4 | Driver DIR | High requests CW, add 10 kΩ to ground for boot |
-| 5 | Driver EN / ENABLE | Active low. Add 10 kΩ to 3V3 to keep disabled at reset |
-| 6 | Encoder A / CLK | Internal pull-up |
-| 7 | Encoder B / DT | Internal pull-up |
-| 10 | Encoder SW | Normally open to GND |
-| 20 / RX | Start/Stop | Separate normally open button to GND |
-| 3V3 | Logic supply | Encoder module VCC, compatible OLED VCC, A4988 VDD |
-| GND | Common return | Encoder common, buttons, OLED, driver logic and motor supply negative |
-
-GPIO20 assumes a SuperMini using native USB on GPIO18/19. Avoid external UART traffic on RX. Leave strapping pins 2, 8 and 9 alone. A **DevKitM-1 with a USB-UART bridge** can instead use GPIO18 for Start/Stop with the optional build described in [firmware.md](firmware.md). Do not use that profile on the SuperMini.
-
 ## Display and controls
 
 The supplied photo and schematic identify the 2.42-inch board as SSD1309. Check the actual board for I²C configuration. Its silkscreen lists R9/R10/R11/R12 for I²C and R8 for SPI. Use the four I²C connections by label. The pictured circuit provides a reset network and bus pull-ups. Verify the module supply rating and that idle SDA and SCL are at most 3.3 V before connecting them. Use 3.3 V VCC only on a module rated for it. If the panel requires a higher input supply, verify the logic rail or use an appropriate bidirectional level shifter. A bare bus needs pull-ups, typically 4.7 kΩ to 3V3. No GPIO is assigned to OLED reset.
@@ -56,12 +58,21 @@ Use the mechanical encoder common terminal and one side of each switch as ground
 
 ## Driver and motor
 
-Pololu style describes the form factor. Identify the chip and check pin labels before fitting the carrier. Use these settings only for the corresponding boards. H means 3.3 V logic, L means GND.
+The selected carrier is an **A4988**. Check its labels and orientation against the [Pololu A4988 wiring and current limit guide](https://www.pololu.com/product/1182) before fitting it.
 
-| Carrier | 1/16 mode in pin order | Other connections |
-|---|---|---|
-| [Pololu A4988](https://www.pololu.com/product/1182) | MS1 H, MS2 H, MS3 H | VDD to 3V3. Connect RST to SLP and ensure both high |
-| [Pololu DRV8825](https://www.pololu.com/product/2133) | MODE0 L, MODE1 L, MODE2 H | RESET and SLEEP high. Leave FAULT open. No VDD input |
+```text
+SuperMini                       A4988
+        2 ─────────┬─────────── EN
+      3V3 ── 10 kΩ ┘
+        3 ─────────┬─────────── STEP
+      GND ── 10 kΩ ┘
+        4 ─────────┬─────────── DIR
+      GND ── 10 kΩ ┘
+      3V3 ───────────────────── VDD, MS1, MS2, MS3  (1/16)
+      GND ───────────────────── logic GND
+```
+
+Connect RST to SLP and ensure both are high. With USB power only, verify EN is near 3.3 V while reset is held and while stopped. Verify STEP is low at rest. The firmware counts rising edges and requests CW with DIR high.
 
 For another chip consult its carrier documentation. Confirm 3.3 V input compatibility, active-low enable and minimum pulse width. Do not apply 5 V to an ESP32 input. With motor power present and logic unpowered, the 3V3 pull-up cannot guarantee disable. Power logic first and remove motor power first.
 
