@@ -5,6 +5,7 @@ const timeString=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(i=>String(
 const rpmString=n=>((n>0?'+':'')+(n/10).toFixed(1));
 const notify=t=>$('message').textContent=t;
 function lock(){
+ $('setup').close(); closeBluetooth();
  key=''; current=waiting=confirming=null; online=dirty=false;
  $('check').close();$('panel').hidden=$('logout').hidden=true;$('login').hidden=false;
  $('key').value='';
@@ -106,3 +107,113 @@ async function send(body){
 $('toggle').onclick=()=>prepare(({stopped:'start',playing:'pause',paused:'resume'})[current.state]);
 for(const id of ['load','save','stop','set'])$(id).onclick=()=>prepare(id);
 setInterval(poll,1000);
+
+// Wi-Fi commissioning stays local to the phone and ESP32. No HTTP Wi-Fi endpoint.
+const serviceID='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
+const characteristicID=serviceID.replace('1300','1301');
+const utf8=new TextEncoder();
+let bleDevice,channel,session=0;
+function closeBluetooth(){
+ session++;
+ channel=null;
+ $('wifiPassword').value='';
+ $('wifiFields').hidden=true;
+ $('find').hidden=false;
+ $('join').disabled=false;
+ if(bleDevice?.gatt.connected)bleDevice.gatt.disconnect();
+ bleDevice=null;
+}
+const feedback=text=>$('wifiStatus').textContent=text;
+$('wifi').onclick=()=>{
+ closeBluetooth();
+ $('setup').showModal();
+ $('find').disabled=!navigator.bluetooth;
+ feedback(navigator.bluetooth?'':'Open this page in Chrome on Android and enable Bluetooth.');
+};
+$('closeSetup').onclick=()=>$('setup').close();
+$('setup').onclose=closeBluetooth;
+$('find').onclick=async()=>{
+ const ticket=++session;
+ $('find').disabled=true;
+ feedback('Choose Agitator 01 in the Bluetooth picker.');
+ try{
+  const device=await navigator.bluetooth.requestDevice({filters:[{services:[serviceID]}]});
+  if(ticket!==session)return;
+  bleDevice=device;
+  device.addEventListener('gattserverdisconnected',()=>{
+   if(ticket===session){
+    closeBluetooth();feedback('Bluetooth disconnected. If five minutes have passed, reset the stopped board.');
+   }
+  },{once:true});
+  const server=await device.gatt.connect();
+  if(ticket!==session){server.disconnect();return}
+  const service=await server.getPrimaryService(serviceID);
+  const control=await service.getCharacteristic(characteristicID);
+  if(ticket!==session)return;
+  channel=control;
+  $('find').hidden=true;
+  $('wifiFields').hidden=false;
+  feedback('Connected to Agitator 01. Enter the network details.');
+ }catch(e){
+  if(ticket===session){
+   closeBluetooth();
+   feedback(e.name==='NotFoundError'?'No device selected. Check Bluetooth and the five-minute window.':'Unable to connect. Check Bluetooth permissions and try again.');
+  }
+ }finally{$('find').disabled=false}
+};
+async function sealNetwork(operator,challenge,ssid,password){
+ const material=await crypto.subtle.importKey('raw',utf8.encode(operator),'HKDF',false,['deriveKey']);
+ const secret=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',
+  salt:utf8.encode('lab/v1/agitator/agitator-01'),info:utf8.encode('wifi-setup-v1')},
+  material,{name:'AES-GCM',length:256},false,['encrypt']);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const plaintext=new Uint8Array([ssid.length,...ssid,...password]);
+ try{
+  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:challenge},secret,plaintext);
+  return new Uint8Array([...iv,...new Uint8Array(ciphertext)]);
+ }finally{plaintext.fill(0)}
+}
+$('join').onclick=async()=>{
+ const ticket=session,control=channel;
+ if(!control||!key)return;
+ if(online&&current?.state!=='stopped')return feedback('Stop the agitator before changing Wi-Fi.');
+ const ssid=utf8.encode($('ssid').value),password=utf8.encode($('wifiPassword').value);
+ if(!ssid.length||ssid.length>32||ssid.includes(0))return feedback('Network name must be 1–32 bytes.');
+ if(password.length<8||password.length>63||password.includes(0))return feedback('Password must be 8–63 bytes.');
+ $('join').disabled=true;
+ feedback('Connecting… This can take 20 seconds.');
+ try{
+  const hello=await control.readValue();
+  if(hello.byteLength!==13)throw Error('Invalid response');
+  if(hello.getUint8(0)===1)return feedback('Already connecting. Wait a few seconds.');
+  const challenge=new Uint8Array(hello.buffer,hello.byteOffset+1,12);
+  const payload=await sealNetwork(key,challenge,ssid,password);
+  $('wifiPassword').value='';
+  for(let offset=0;offset<payload.length;offset+=19){
+   if(ticket!==session)return;
+   const last=offset+19>=payload.length;
+   const part=new Uint8Array([offset/19|(last?128:0),...payload.slice(offset,offset+19)]);
+   await control.writeValueWithResponse(part);
+  }
+  for(let i=0;i<60;i++){
+   await new Promise(resolve=>setTimeout(resolve,500));
+   if(ticket!==session)return;
+   const response=await control.readValue();
+   if(ticket!==session)return;
+   const code=response.getUint8(0);
+   if(code===1)continue;
+   if(code===2){closeBluetooth();feedback('Wi-Fi saved. The panel will update when the controller reaches the server.');return}
+   feedback(({3:'Connection failed. Check the name, password and 2.4 GHz coverage.',
+    4:'Stop the agitator and retry within the five-minute window.',
+    5:'Could not save this network. Previous settings kept.',
+    6:'Setup credentials did not match. Check the operator key and board profile.'})[code]||'No confirmation. Reconnect and check the panel.');
+   return;
+  }
+  feedback('No confirmation. Check the panel before retrying.');
+ }catch{
+  if(ticket===session){closeBluetooth();feedback('Could not confirm setup. Check the panel and reconnect if needed.')}
+ }finally{
+  password.fill(0);
+  if(ticket===session)$('join').disabled=false;
+ }
+};

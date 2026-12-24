@@ -25,6 +25,47 @@ let c;try {
  await page.click('#unlock button');
  await page.waitForSelector('#panel',{timeout:5000});
  assert.equal(await page.locator('#toggle').isDisabled(),true);
+ // Test offline setup with an ATT-sized fake BLE transport and real Web Crypto.
+ const network='Lab Wi-Fi 01', password='test-credential-only';
+ let leaked=false;
+ page.on('request',req=>{
+  const sent=JSON.stringify([req.url(),req.headers(),req.postData()]);
+  if(sent.includes(network)||sent.includes(password))leaked=true;
+ });
+ await page.evaluate(()=>{
+  const uuid='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
+  window.parts=[];
+  const ble={
+   gatt:{connected:true,connect:async()=>ble,disconnect:()=>{}},
+   addEventListener:()=>{},
+   getPrimaryService:async id=>{if(id===uuid)return ble},
+   getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble},
+   readValue:async()=>new DataView(Uint8Array.from([parts.length?2:0,1,2,3,4,5,6,7,8,9,10,11,12]).buffer),
+   writeValueWithResponse:async part=>parts.push(Array.from(part))
+  };
+  Object.defineProperty(navigator,'bluetooth',{value:{requestDevice:async options=>{
+   if(options.filters[0].services[0]===uuid)return ble;
+  }}});
+ });
+ await page.click('#wifi');
+ await page.click('#find');
+ await page.fill('#ssid',network);
+ await page.fill('#wifiPassword',password);
+ await page.click('#join');
+ await page.waitForFunction(()=>document.querySelector('#wifiStatus').textContent.includes('Wi-Fi saved'),null,{timeout:3500});
+ const parts=await page.evaluate(()=>window.parts);
+ parts.forEach((v,i)=>{assert(v.length<=20);assert.equal(v[0],i|(i===parts.length-1?128:0))});
+ const msg=Buffer.from(parts.flatMap(v=>v.slice(1)));
+ const setup=crypto.hkdfSync('sha256',credential('operator'),'lab/v1/agitator/agitator-01','wifi-setup-v1',32);
+ const dec=crypto.createDecipheriv('aes-256-gcm',setup,msg.subarray(0,12));
+ dec.setAAD(Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12]));
+ dec.setAuthTag(msg.subarray(-16));
+ assert.deepEqual(Buffer.concat([dec.update(msg.subarray(12,-16)),dec.final()]),
+                  Buffer.concat([Buffer.from([network.length]),Buffer.from(network+password)]));
+ assert(!leaked);
+ assert.equal(await page.inputValue('#wifiPassword'),'');
+ await page.click('#closeSetup');
+ console.log('Offline BLE workflow, encryption, framing and HTTP isolation passed.');
  c=await mqtt.connectAsync('ws://127.0.0.1:18441/',{clientId:device,username:device,password:credential('device'),protocolVersion:4,reconnectPeriod:0,connectTimeout:8000,will:{topic:base+'availability',payload:'offline',qos:1,retain:true}});
  const sub=await c.subscribeAsync(base+'command');assert.equal(sub[0].qos,0);
  const s={v:1,device,boot:'feed000000000001',revision:1,ack:0,seq:0,state:'stopped',oled_ok:true,nvs_ok:true,run:0,temp_c:null,interval_elapsed_ms:0,active_ms:0,pulses:0,presets:1,rpm_tenths:-219,duration_s:410,slots:[[2,40],...Array(9).fill(null)]};
