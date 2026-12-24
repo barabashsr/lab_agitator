@@ -168,10 +168,8 @@ void loadSettings(AutoSave &autosave) {
     if(!storageOK) {ESP_LOGE(TAG,"NVS unavailable");return;}
     autosave.restored=readSetting("last",autosave.saved);
     ui.value=autosave.saved;
-    for(int i=0;i<5;i++) {
-        char key[]={'p',char('1'+i),0};
-        ui.used[i]=readSetting(key,ui.slots[i]);
-    }
+    for(int i=0;i<cfg::presetCount;++i)
+        ui.used[i]=readSetting(cfg::presetKeys[i],ui.slots[i]);
 }
 void autoSaveTask(void*) {
     for(;;) {
@@ -184,8 +182,7 @@ void autoSaveTask(void*) {
 bool saveSlot() {
     int i=ui.pendingSave;
     ui.pendingSave=-1;
-    char key[]={'p',char('1'+i),0};
-    if(!writeSetting(key,ui.value)) return false;
+    if(i<0 || i>=cfg::presetCount || !writeSetting(cfg::presetKeys[i],ui.value)) return false;
     ui.used[i]=true;
     ui.slots[i]=ui.value;
     return true;

@@ -69,8 +69,8 @@ struct Controller {
     State state=Stopped;
     Field field=RPM;
     Menu menu=Home;
-    Setting value, slots[5];
-    bool used[5]={}, edit=false, changed=false;
+    Setting value, slots[cfg::presetCount];
+    bool used[cfg::presetCount]={}, edit=false, changed=false;
     int slot=0, choice=0, draft=0, streak=0, lastDir=0;
     int64_t elapsed=0, runtime=0, lastTurn=0;
     int pendingSave=-1;
@@ -116,7 +116,7 @@ struct Controller {
         else value.seconds=draft=elapsed=0;
         edit=false;
     }
-    bool canLoad() const { return slot<5 && used[slot]; }
+    bool canLoad() const { return slot<cfg::presetCount && used[slot]; }
     int actionCount() const { return menu==Actions && canLoad()?3:2; }
     Action actionAt(int index) const {
         if(menu==Confirm) return index ? Overwrite : Cancel;
@@ -126,8 +126,10 @@ struct Controller {
     }
     Action action() const { return actionAt(choice); }
     void turn(int d,int64_t now) {
-        if(menu==Slots) slot=(slot+6+d)%6;
-        else if(menu!=Home) {
+        if(menu==Slots) {
+            constexpr int count=cfg::presetCount+1;
+            slot=(slot+count+d)%count;
+        } else if(menu!=Home) {
             int n=actionCount();
             choice=(choice+n+d)%n;
         } else if(!edit) {
@@ -148,7 +150,7 @@ struct Controller {
     }
     void press() {
         if(menu==Slots) {
-            if(slot==5) { home(); slot=0; }
+            if(slot==cfg::presetCount) { home(); slot=0; }
             else { menu=Actions; choice=0; }
         } else if(menu!=Home) {
             switch(action()) {

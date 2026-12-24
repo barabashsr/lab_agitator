@@ -26,7 +26,7 @@ The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0
 
 ## Implementation and checks
 
-- [Layout A](controls.md) uses signed RPM first, live speed and time edits, two-second encoder reset, countdown, continuous mode and five NVS presets. [Simulator](agitator.html) · [Screens](oled.png).
+- [Layout A](controls.md) uses signed RPM first, live speed and time edits, two-second encoder reset, countdown, continuous mode and ten NVS presets. [Simulator](agitator.html) · [Screens](oled.png).
 - Tap the separate button to start, pause or resume. Hold for two seconds to stop and restore the configured time. During PLAY, zero RPM cuts STEP pulses while time continues. Moving away from zero automatically restores the pulse train. An explicit pause survives speed edits.
 - [Remembered settings](controls.md#remembering-settings) use a separate NVS record. LOAD appears for occupied slots in all states. A running or paused session requires STOP+LOAD to discard progress. The simulator matched 45 preset and confirmation frames. Keep English labels with the built-in bitmap font, which lacks Cyrillic.
 - The optional [DS18B20](wiring.md#ds18b20-temperature-probe) uses a 4.7 kΩ pull-up from DQ to 3V3. It reports °C below RPM and as `temp_c` over USB. No thermal interlock is implemented. An absent probe leaves the rest of the controller usable. Twelve simulator frames matched the firmware framebuffer across valid and missing readings and both RPM edit states. A real probe has yet to be checked.

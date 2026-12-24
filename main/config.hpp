@@ -18,6 +18,9 @@ constexpr int edgesPerClick=2; // two detents per quadrature cycle on this encod
 constexpr bool cwHigh=true, enableLow=true;
 constexpr bool switchedEnable=enable>=0;
 constexpr int encoderSign=1;
+// Keep the original NVS names across upgrades. The last menu item is BACK.
+constexpr const char *presetKeys[]={"p1","p2","p3","p4","p5","p6","p7","p8","p9","p10"};
+constexpr int presetCount=sizeof(presetKeys)/sizeof(presetKeys[0]);
 constexpr int stepsPerRev=200, microsteps=16;
 constexpr int maxSpeed=999; // tenths of RPM
 constexpr int tickHz=20000, rampMsPerTenth=5;

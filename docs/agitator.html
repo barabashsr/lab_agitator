@@ -45,8 +45,8 @@ function screen(){
  label(heading,125,2,1,1,0)
  if(menu){
   const item=slots[slot]
-  label(slot===5?'BACK':'P'+(slot+1),4,16,2)
-  if(slot!==5){
+  label(slot===slots.length?'BACK':'P'+(slot+1),4,16,2)
+  if(slot!==slots.length){
    if(item){
     label(speed(item.rpm)+' RPM',124,14,1,1)
     label(item.duration?clock(item.duration):'CONTINUOUS',124,25,1,1)
@@ -56,7 +56,7 @@ function screen(){
   const prompt=menu===1?'TURN TO SELECT':menu===2?'CHOOSE ACTION':
    (menu===3?'OVERWRITE P':'END RUN FOR P')+(slot+1)
   label(prompt,64,40,1,.5)
-  const items=menu===1?[slot===5?'EXIT':'PRESS FOR OPTIONS']:options()
+  const items=menu===1?[slot===slots.length?'EXIT':'PRESS FOR OPTIONS']:options()
   items.forEach((name,i)=>{
    const x=Math.floor(128*i/items.length),w=Math.floor(128*(i+1)/items.length)-x
    if(i===choice)box(x,51,w,13)
@@ -97,11 +97,12 @@ const key='lab-agitator.presets.v1'
 const lastKey='lab-agitator.last.v1'
 const valid=x=>x&&Number.isInteger(x.rpm)&&Math.abs(x.rpm)<=999&&
  Number.isInteger(x.duration)&&x.duration>=0&&x.duration<=359999
-let slots=Array(5).fill(null),persistent=true
+let slots=Array(10).fill(null),persistent=true
 let savedSettings={rpm:0,duration:0},nextSave=performance.now()+60000
 try{
  const saved=JSON.parse(localStorage.getItem(key))
- if(Array.isArray(saved)&&saved.length===5&&saved.every(x=>x===null||valid(x)))slots=saved
+ if(Array.isArray(saved)&&[5,slots.length].includes(saved.length)&&saved.every(x=>x===null||valid(x)))
+  slots.splice(0,saved.length,...saved)
 }catch{persistent=false}
 try{
  const saved=JSON.parse(localStorage.getItem(lastKey))
@@ -144,7 +145,7 @@ function draw(){
  ctx.putImageData(img,0,0)
  $('info').textContent=(menu===4?'STOP+LOAD ends this run and clears its progress.':
  menu?'Turn to choose, then press to confirm.':
- field===2?'Press to browse five presets.':field===3?'Press to '+(state===1?'pause.':'resume.'):
+ field===2?'Press to browse ten presets.':field===3?'Press to '+(state===1?'pause.':'resume.'):
  edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Press to finish.':
  'Turn to select RPM, time or presets. Press to edit.'+(!rpm&&state!==1?' Set a nonzero speed to run.':''))+
  (persistent?'':' Storage unavailable. Changes may be lost on reload.')
@@ -179,7 +180,10 @@ function options(){
 }
 function turn(d){
  if(!d||timer||runTimer!==null||!sync())return
- if(menu===1)slot=(slot+d+6)%6
+ if(menu===1){
+  const count=slots.length+1
+  slot=(slot+d+count)%count
+ }
  else if(menu){
   const n=options().length
   choice=(choice+d+n)%n
@@ -203,7 +207,7 @@ function turn(d){
 }
 function presetPress(){
  if(menu===1){
-  if(slot===5){home();slot=0}
+  if(slot===slots.length){home();slot=0}
   else{menu=2;choice=0}
   return
  }

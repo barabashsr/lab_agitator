@@ -111,18 +111,18 @@ struct Frame {
         if(c.menu!=Home) {
             int n=c.slot;
             snprintf(buf,sizeof buf,"P%d",n+1);
-            text(n==5?"BACK":buf,4,16,2);
-            if(n<5 && c.used[n]) {
+            text(n==cfg::presetCount?"BACK":buf,4,16,2);
+            if(n<cfg::presetCount && c.used[n]) {
                 speed(buf,c.slots[n].speed); strcat(buf," RPM");
                 text(buf,124,14,1,true);
                 clock(buf,c.slots[n].seconds);
                 text(c.slots[n].seconds?buf:"CONTINUOUS",124,25,1,true);
-            } else if(n<5) text("EMPTY",124,19,1,true);
+            } else if(n<cfg::presetCount) text("EMPTY",124,19,1,true);
             rect(2,36,124,1);
             if(c.menu==Slots) {
                 centered("TURN TO SELECT",64,40);
                 rect(0,51,128,13);
-                centered(n==5?"EXIT":"PRESS FOR OPTIONS",64,54,false);
+                centered(n==cfg::presetCount?"EXIT":"PRESS FOR OPTIONS",64,54,false);
                 return;
             }
             if(c.menu==Actions) centered("CHOOSE ACTION",64,40);

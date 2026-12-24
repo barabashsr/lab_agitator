@@ -101,6 +101,34 @@ static void testZeroSpeed() {
     assert(c.target()==-5 && c.runtime==5000);
 }
 
+static void testPresetSlots() {
+    static_assert(cfg::presetCount==10);
+    Controller c;
+    c.field=Presets; c.press();
+    for(int i=0;i<cfg::presetCount;++i) {
+        char key[16];
+        snprintf(key,sizeof(key),"p%d",i+1);
+        assert(!strcmp(cfg::presetKeys[i],key));
+        assert(c.slot==i && !c.canLoad());
+        c.press(); c.press();
+        assert(c.pendingSave==i && c.menu==Home);
+        c.pendingSave=-1;
+        c.used[i]=true; c.slots[i]={-i,i*5};
+        c.field=Presets; c.press(); c.turn(1,0);
+    }
+    assert(c.slot==10 && !c.canLoad());
+    c.turn(1,0); assert(c.slot==0);
+    c.turn(-1,0); c.turn(-1,0);
+    assert(c.slot==9 && c.canLoad());
+    c.press(); c.press();
+    assert(c.state==Stopped && c.value.speed==-9 && c.value.seconds==45);
+    c.field=Presets; c.press(); c.press(); c.turn(1,0); c.press();
+    assert(c.action()==Cancel); c.turn(1,0); c.press();
+    assert(c.pendingSave==9 && c.slots[0].seconds==0);
+    c.field=Presets; c.press(); c.turn(1,0); c.press();
+    assert(c.menu==Home && c.slot==0);
+}
+
 static void testLoad() {
     for(auto state:{Stopped,Paused,Playing}) {
         Controller c;
@@ -203,6 +231,7 @@ int main() {
     testRunButton();
     testZeroSpeed();
     testLoad();
+    testPresetSlots();
     testAutoSave();
     char text[16];
     auto sample=Temperature::fromCelsius(-0.0625f,1234);
@@ -334,9 +363,9 @@ int main() {
         for(int i=0;i<4;i++) {
             f.render(c); c.press(); f.render(c); c.press(); c.turn(1,7100);
         }
-        for(int j=0;j<=5;j++) {
+        for(int j=0;j<=cfg::presetCount;j++) {
             c.slot=j; c.menu=Slots; f.render(c);
-            if(j<5) {
+            if(j<cfg::presetCount) {
                 for(auto menu:{Actions,Confirm,ConfirmLoad}) {
                     c.menu=menu;
                     for(c.choice=0;c.choice<c.actionCount();++c.choice) f.render(c);
