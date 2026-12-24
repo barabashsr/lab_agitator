@@ -89,7 +89,7 @@ The project targets an **A4988**. Check the chip marking and carrier orientation
 
 ### Motor leads
 
-**Disconnect VMOT and USB and let the supply discharge before touching the leads.** Connecting or disconnecting a motor under power can destroy the driver. Match the four output labels to one column. The table gives one valid polarity for each coil. It does not show the physical pin order.
+**Disconnect VMOT and USB and let the supply discharge before touching the leads.** Connecting or disconnecting a motor under power can destroy the driver. The fitted board has 1A, 1B, 2A and 2B labels. Use the middle column and follow the printed labels regardless of pin order.
 
 | StepperOnline lead | Outputs marked 1A, 1B, 2A, 2B | Outputs marked A1, A2, B1, B2 |
 |---|---|---|
@@ -101,6 +101,12 @@ The project targets an **A4988**. Check the chip marking and carrier orientation
 With the motor unplugged, a meter should show low resistance across A+ and A−, and across B+ and B−. The two coils should be electrically isolated. All four wires go to driver outputs. If the direction is reversed during the unloaded test, power down and swap the two ends of just one coil. See [StepperOnline's wiring guide](https://help.omc-stepperonline.com/hc/s/articles/stepper-motor-wire-sequence) and [Pololu's direction guidance](https://forum.pololu.com/t/wiring-discrepancy/16992).
 
 **Confirm the driver model before applying power.** A1/A2 and B1/B2 labels are common on [DRV8825 carriers](https://www.pololu.com/product/2133). On that carrier, the A4988 VDD position is FAULT, the current limit calculation differs and 1/16 stepping requires MODE0/1/2 low, low, high. All high would select 1/32 and halve the expected shaft speed with this firmware.
+
+### Choosing a motor supply
+
+Start with **regulated 12 V DC** for the unloaded agitator test if both supplies are available. **24 V DC** also falls within the [Pololu A4988 carrier's 8–35 V motor supply range](https://www.pololu.com/product/1182). Check the ratings of the actual carrier and its capacitors. Higher voltage can help the motor maintain torque at higher speeds. At low speed, 12 V gives more headroom for supply spikes.
+
+Connect the motor supply only to VMOT and motor GND. Keep VDD at 3.3 V and the SuperMini on USB. Use short power leads and fit a polarized electrolytic close to the driver, positive to VMOT and negative to motor GND. Pololu recommends at least 47 µF even at 12 V. A 100 µF, 50 V capacitor is a practical choice for either supply. Set the current limit for the motor and carrier before the first powered run.
 
 ### A4988 connections
 
@@ -120,7 +126,7 @@ Connect RST to SLP and ensure both are high. With power off, verify continuity f
 **The motor can pull into position as soon as VMOT is applied.** Stop, Pause, timeout, reset and software faults cannot remove winding current. Check the current limit and cooling for continuous holding, including while idle. Provide an accessible hardware cutoff for VMOT. Power logic first and remove motor power first. Never apply 5 V to an ESP32 input.
 
 1. With everything unpowered, connect both [motor winding pairs](#motor-leads).
-2. Use a separate motor supply within carrier ratings at VMOT and motor GND. Keep motor current out of the ESP ground wiring. Fit a correctly polarized electrolytic capacitor of at least 47 µF close to VMOT/GND, rated above supply voltage with margin. Never feed VMOT into the SuperMini.
+2. Wire the [motor supply and capacitor](#choosing-a-motor-supply). Keep motor current out of the ESP ground wiring.
 3. Set the current limit per the exact carrier instructions, sense resistor and motor phase rating. NEMA 17 specifies frame size. It does not determine the current or step angle. Check cooling and keep wiring clear of the rotating assembly.
 4. Flash with motor power off. Confirm STOPPED and zero RPM. Test the encoder, timer, presets and button before enabling motor power.
 5. Secure the unloaded motor with the wire removed. Set +1.0 RPM and 10 seconds. Apply driver power and press Start. Check direction, stop and automatic timeout. Repeat at negative speed. At 1 RPM and 3200 pulses per revolution the shaft should turn about 60° in 10 seconds, allowing for acceleration. Check a full minute for calibration.
