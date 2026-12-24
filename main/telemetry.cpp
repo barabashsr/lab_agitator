@@ -34,6 +34,7 @@ namespace lab {
 namespace {
 constexpr auto tag="labnet";
 constexpr EventBits_t retry=BIT0, ipReady=BIT1, clockReady=BIT2, brokerReady=BIT3;
+constexpr EventBits_t scanReady=BIT4, scanError=BIT5;
 QueueHandle_t samples, commands, approvals;
 std::atomic<uint32_t> paired{0};
 Heartbeat heartbeat;
@@ -95,6 +96,9 @@ std::atomic<int> disconnectReason{0};
 void wifiEvent(void*,esp_event_base_t base,int32_t id,void *data) {
     if(base==IP_EVENT && id==IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(events,ipReady);
+    } else if(base==WIFI_EVENT && id==WIFI_EVENT_SCAN_DONE) {
+        const auto *done=static_cast<wifi_event_sta_scan_done_t*>(data);
+        xEventGroupSetBits(events,done->status?scanError:scanReady);
     } else if(base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED) {
         auto reason=static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
         disconnectReason=reason;
@@ -183,6 +187,8 @@ esp_err_t initWifi(Config &c) {
     ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM),tag,"Wi-Fi storage");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,
                          wifiEvent,nullptr),tag,"disconnect handler");
+    ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT,WIFI_EVENT_SCAN_DONE,
+                         wifiEvent,nullptr),tag,"scan handler");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,
                          wifiEvent,nullptr),tag,"IP handler");
     ESP_RETURN_ON_ERROR(configure(c.saved),tag,"Wi-Fi config");
@@ -229,18 +235,22 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
     return mqtt;
 }
 
-void scanNetworks() {
-    // Only the network worker waits on the radio. Keep existing Wi-Fi settings.
+bool startScan() {
+    // A synchronous scan can outlast the four-second heartbeat window.
+    xEventGroupClearBits(events,scanReady|scanError);
     wifi_scan_config_t cfg{};
     cfg.scan_type=WIFI_SCAN_TYPE_ACTIVE;
     cfg.scan_time.active.min=60;
     cfg.scan_time.active.max=120;
-    auto err=esp_wifi_scan_start(&cfg,true);
+    auto err=esp_wifi_scan_start(&cfg,false);
     if(err!=ESP_OK) {
         ESP_LOGW(tag,"Scan unavailable: %s",esp_err_to_name(err));
         setup::result(setup::ScanFailed);
-        return;
+        return false;
     }
+    return true;
+}
+void finishScan() {
     setup::Networks list;
     wifi_ap_record_t ap{};
     while(list.bytes[0]<setup::Networks::limit && esp_wifi_scan_get_ap_record(&ap)==ESP_OK) {
@@ -309,16 +319,30 @@ void run(Config &c) {
     }
     if(c.bluetooth && !setup::start(c.setupKey)) ESP_LOGE(tag,"Bluetooth setup unavailable");
     bool stopped=false;
-    int64_t nextRadio=0;
+    int64_t nextRadio=0,scanUntil=0;
     for(;;) {
         Sample sample;
         bool fresh=xQueueReceive(samples,&sample,pdMS_TO_TICKS(500))==pdTRUE;
         int64_t now=esp_timer_get_time()/1000;
         if(fresh) stopped=sample.state==Stopped;
+        if(scanUntil) {
+            const auto flags=xEventGroupGetBits(events);
+            if((flags&scanError) || now>=scanUntil) {
+                esp_wifi_scan_stop();
+                esp_wifi_clear_ap_list();
+                setup::result(setup::ScanFailed);
+                scanUntil=0;
+            } else if(flags&scanReady) {
+                finishScan();
+                scanUntil=0;
+            }
+        }
         setup::Network candidate;
-        if(setup::take(candidate)) {
+        if(!scanUntil && setup::take(candidate)) {
             if(!stopped) setup::result(setup::Busy);
-            else if(!candidate.ssid[0]) scanNetworks();
+            else if(!candidate.ssid[0]) {
+                if(startScan()) scanUntil=now+10000;
+            }
             else {
                 if(mqtt) {
                     esp_mqtt_client_stop(mqtt);
@@ -330,9 +354,10 @@ void run(Config &c) {
                 changeNetwork(c,candidate);
                 startedTime=false;
                 nextWifi=0;
+                mbedtls_platform_zeroize(&candidate,sizeof candidate);
+                continue;
             }
             mbedtls_platform_zeroize(&candidate,sizeof candidate);
-            continue;
         }
         if(!c.saved.valid()) {link="pair";continue;}
         if(c.web && now>=nextRadio) {
@@ -347,7 +372,7 @@ void run(Config &c) {
         if(!(bits&ipReady)) {
             link="wifi";
             startedTime=false;
-            if((bits&retry) && now>=nextWifi) {
+            if(!scanUntil && (bits&retry) && now>=nextWifi) {
                 xEventGroupClearBits(events,retry);
                 if(esp_wifi_connect()!=ESP_OK) xEventGroupSetBits(events,retry);
                 nextWifi=now+5000;
