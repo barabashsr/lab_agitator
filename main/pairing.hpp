@@ -5,7 +5,29 @@
 namespace setup {
 constexpr int64_t windowMs=300000;
 inline bool open(int64_t uptime) {return uptime>=0 && uptime<windowMs;}
-enum Status : uint8_t { Ready, Joining, Saved, Failed, Busy, Storage, Invalid };
+enum Status : uint8_t { Ready, Joining, Saved, Failed, Busy, Storage, Invalid,
+                        Scanning, ScanReady, ScanFailed, NotFound, AuthFailed, Incompatible };
+
+// Driver returns APs strongest-first. Keep the first radio for each name.
+// Format: count, then (byte length, signed dBm, SSID bytes) per network.
+struct Networks {
+    static constexpr unsigned limit=12;
+    uint8_t bytes[1+limit*34]{};
+    size_t size=1;
+    void add(const uint8_t *ssid,int8_t rssi) {
+        size_t n=strnlen(reinterpret_cast<const char*>(ssid),33);
+        if(!n || n>32 || bytes[0]>=limit) return;
+        for(size_t off=1;off<size;off+=2+bytes[off])
+            if(bytes[off]==n && !memcmp(bytes+off+2,ssid,n)) return;
+        ++bytes[0];
+        bytes[size++]=uint8_t(n);
+        bytes[size++]=uint8_t(rssi);
+        memcpy(bytes+size,ssid,n);
+        size+=n;
+    }
+};
+constexpr uint8_t scanRequest[]={0,'S','C','A','N','-','W','I','F','I'};
+
 struct Network {
     char ssid[33]{}, password[64]{};
     bool valid() const {
@@ -49,5 +71,6 @@ bool connected(uint32_t ticket);
 void answer(uint32_t ticket,const char *digits);
 bool take(Network &candidate);
 void result(Status status);
+void scanned(const Networks &networks);
 void expire(int64_t uptime);
 }

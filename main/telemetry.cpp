@@ -85,10 +85,14 @@ bool load(Config &c) {
     return valid;
 }
 
-void wifiEvent(void*,esp_event_base_t base,int32_t id,void*) {
+std::atomic<int> disconnectReason{0};
+void wifiEvent(void*,esp_event_base_t base,int32_t id,void *data) {
     if(base==IP_EVENT && id==IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(events,ipReady);
     } else if(base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED) {
+        auto reason=static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
+        disconnectReason=reason;
+        ESP_LOGI(tag,"Wi-Fi disconnected, reason %u",unsigned(reason));
         xEventGroupClearBits(events,ipReady|brokerReady);
         xEventGroupSetBits(events,retry);
     }
@@ -157,6 +161,8 @@ esp_err_t initWifi(Config &c) {
     ESP_RETURN_ON_ERROR(esp_event_loop_create_default(),tag,"event loop");
     if(!esp_netif_create_default_wifi_sta()) return ESP_ERR_NO_MEM;
     wifi_init_config_t init=WIFI_INIT_CONFIG_DEFAULT();
+    // Suppress driver info logs containing SSIDs. Report numeric reasons above.
+    esp_log_level_set("wifi",ESP_LOG_WARN);
     ESP_RETURN_ON_ERROR(esp_wifi_init(&init),tag,"Wi-Fi init");
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA),tag,"Wi-Fi station mode");
     if(c.web) restoreNetwork(c.saved);
@@ -167,6 +173,8 @@ esp_err_t initWifi(Config &c) {
                          wifiEvent,nullptr),tag,"IP handler");
     ESP_RETURN_ON_ERROR(configure(c.saved),tag,"Wi-Fi config");
     ESP_RETURN_ON_ERROR(esp_wifi_start(),tag,"Wi-Fi start");
+    // Reduce peak TX load after observed USB brownouts. Keep CPU and radio awake.
+    if(c.web) ESP_RETURN_ON_ERROR(esp_wifi_set_max_tx_power(56),tag,"Wi-Fi TX limit");
     ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE),tag,"Wi-Fi power mode");
     esp_sntp_config_t timeConfig=ESP_NETIF_SNTP_DEFAULT_CONFIG(c.ntp);
     timeConfig.start=false;
@@ -207,11 +215,46 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
     return mqtt;
 }
 
+void scanNetworks() {
+    // Only the network worker waits on the radio. Keep existing Wi-Fi settings.
+    wifi_scan_config_t cfg{};
+    cfg.scan_type=WIFI_SCAN_TYPE_ACTIVE;
+    cfg.scan_time.active.min=60;
+    cfg.scan_time.active.max=120;
+    auto err=esp_wifi_scan_start(&cfg,true);
+    if(err!=ESP_OK) {
+        ESP_LOGW(tag,"Scan unavailable: %s",esp_err_to_name(err));
+        setup::result(setup::ScanFailed);
+        return;
+    }
+    setup::Networks list;
+    wifi_ap_record_t ap{};
+    while(list.bytes[0]<setup::Networks::limit && esp_wifi_scan_get_ap_record(&ap)==ESP_OK) {
+        if(ap.authmode==WIFI_AUTH_WPA2_PSK || ap.authmode==WIFI_AUTH_WPA_WPA2_PSK ||
+           ap.authmode==WIFI_AUTH_WPA2_WPA3_PSK || ap.authmode==WIFI_AUTH_WPA3_PSK)
+            list.add(ap.ssid,ap.rssi);
+    }
+    esp_wifi_clear_ap_list();
+    ESP_LOGI(tag,"Wi-Fi scan complete, %u networks",unsigned(list.bytes[0]));
+    setup::scanned(list);
+}
+setup::Status joinFailure(int reason) {
+    switch(reason) {
+        case WIFI_REASON_NO_AP_FOUND: return setup::NotFound;
+        case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+        case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: return setup::Incompatible;
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT: return setup::AuthFailed;
+        default: return setup::Failed;
+    }
+}
 void changeNetwork(Config &c,const setup::Network &candidate) {
     // Test in volatile station storage. Never discard the previous network on a bad password.
     link="joining";
     esp_wifi_disconnect();
     xEventGroupClearBits(events,ipReady|retry|brokerReady);
+    disconnectReason=0;
     bool joined=false;
     if(configure(candidate)==ESP_OK && esp_wifi_connect()==ESP_OK) {
         // A delayed disconnect event from the previous network may set retry.
@@ -226,10 +269,11 @@ void changeNetwork(Config &c,const setup::Network &candidate) {
         setup::result(setup::Saved);
         return;
     }
+    auto failure=joinFailure(disconnectReason.load());
     esp_wifi_disconnect();
     xEventGroupClearBits(events,ipReady|brokerReady);
     if(configure(c.saved)==ESP_OK && c.saved.valid()) xEventGroupSetBits(events,retry);
-    setup::result(joined?setup::Storage:setup::Failed);
+    setup::result(joined?setup::Storage:failure);
 }
 void run(Config &c) {
     if(initWifi(c)!=ESP_OK) return;
@@ -250,6 +294,7 @@ void run(Config &c) {
         setup::Network candidate;
         if(setup::take(candidate)) {
             if(!stopped || !setup::open(now)) setup::result(setup::Busy);
+            else if(!candidate.ssid[0]) scanNetworks();
             else {
                 if(mqtt) {
                     esp_mqtt_client_stop(mqtt);

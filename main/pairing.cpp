@@ -1,6 +1,7 @@
 #include "pairing.hpp"
 #include <atomic>
 #include "esp_log.h"
+#include "esp_bt.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -32,6 +33,12 @@ std::atomic<Status> state{Ready};
 const uint8_t *secret;
 uint8_t challenge[12], addressType;
 Packet frame;
+// The BLE host queues an authenticated request. The network task writes the
+// encrypted response before publishing ScanReady via the atomic status.
+uint8_t scanChallenge[12],scanData[28+sizeof(Networks::bytes)];
+size_t scanSize=0;
+int selectedPart=-1;
+constexpr int partSize=18;
 bool started=false;
 int64_t elapsed() {return esp_timer_get_time()/1000;}
 
@@ -89,10 +96,12 @@ void accept() {
             frame.bytes+12+length,16,frame.bytes+12,plain)==0;
     mbedtls_gcm_free(&gcm);
     mbedtls_platform_zeroize(key,sizeof key);
+    bool scan=ok && length==sizeof scanRequest && !memcmp(plain,scanRequest,length);
+    if(scan) memcpy(scanChallenge,challenge,sizeof challenge);
     esp_fill_random(challenge,sizeof challenge);
     Network candidate;
-    if(ok && candidate.unpack(plain,length) && open(elapsed())) {
-        state=Joining;
+    if(ok && (scan || candidate.unpack(plain,length)) && open(elapsed())) {
+        state=scan?Scanning:Joining;
         if(xQueueSend(incoming,&candidate,0)!=pdTRUE) state=Busy;
     } else state=Invalid;
     mbedtls_platform_zeroize(plain,sizeof plain);
@@ -102,14 +111,30 @@ void accept() {
 int access(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
     if(!open(elapsed())) return BLE_ATT_ERR_UNLIKELY;
     if(ctx->op==BLE_GATT_ACCESS_OP_READ_CHR) {
+        if(selectedPart>=0 && state==ScanReady) {
+            uint8_t chunk[20]={0x40,uint8_t(selectedPart)};
+            size_t offset=selectedPart*partSize;
+            selectedPart=-1;
+            if(offset>=scanSize) return BLE_ATT_ERR_INVALID_OFFSET;
+            size_t n=scanSize-offset;
+            if(n<=partSize) chunk[0]|=0x80;
+            else n=partSize;
+            memcpy(chunk+2,scanData+offset,n);
+            return os_mbuf_append(ctx->om,chunk,n+2)==0?0:BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
         uint8_t response[13]={uint8_t(state.load())};
         memcpy(response+1,challenge,12);
         return os_mbuf_append(ctx->om,response,sizeof response)==0?0:BLE_ATT_ERR_INSUFFICIENT_RES;
     }
-    if(ctx->op!=BLE_GATT_ACCESS_OP_WRITE_CHR || state==Joining) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    if(ctx->op!=BLE_GATT_ACCESS_OP_WRITE_CHR || state==Joining || state==Scanning) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
     uint8_t bytes[20];
     uint16_t length=0;
     if(ble_hs_mbuf_to_flat(ctx->om,bytes,sizeof bytes,&length)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    selectedPart=-1;
+    if(length==2 && bytes[0]==0xff && state==ScanReady) {
+        selectedPart=bytes[1];
+        return 0;
+    }
     auto part=frame.append(bytes,length);
     if(part==Packet::Error) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if(part==Packet::Complete) accept();
@@ -135,6 +160,7 @@ void advertise() {
 }
 int event(ble_gap_event *e,void*) {
     if(e->type==BLE_GAP_EVENT_CONNECT && !e->connect.status) {
+        selectedPart=-1;
         frame.reset();
         esp_fill_random(challenge,sizeof challenge);
     } else if(e->type==BLE_GAP_EVENT_DISCONNECT || e->type==BLE_GAP_EVENT_CONNECT) {
@@ -154,6 +180,9 @@ bool start(const uint8_t *key) {
     incoming=xQueueCreate(1,sizeof(Network));
     replies=xQueueCreate(1,sizeof(Answer));
     if(!incoming || !replies || nimble_port_init()!=ESP_OK) return false;
+    // Nearby setup only. Limit radio bursts on the USB-powered SuperMini.
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT,ESP_PWR_LVL_N0);
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV,ESP_PWR_LVL_N0);
     secret=key;
     ble_svc_gap_init(); ble_svc_gatt_init();
     static ble_gatt_chr_def chars[3]{};
@@ -184,6 +213,23 @@ void answer(uint32_t ticket,const char *digits) {
 }
 bool take(Network &c) {return incoming && xQueueReceive(incoming,&c,0)==pdTRUE;}
 void result(Status status) {state=status;}
+void scanned(const Networks &networks) {
+    // Reply uses its own random IV and a distinct associated-data label.
+    uint8_t context[16]={'W','I','F','I'},key[32];
+    memcpy(context+4,scanChallenge,sizeof scanChallenge);
+    bool ok=mac(context,sizeof context,key);
+    memcpy(context,"SCAN",4);
+    esp_fill_random(scanData,12);
+    mbedtls_gcm_context gcm;
+    mbedtls_gcm_init(&gcm);
+    ok=ok && mbedtls_gcm_setkey(&gcm,MBEDTLS_CIPHER_ID_AES,key,256)==0 &&
+        mbedtls_gcm_crypt_and_tag(&gcm,MBEDTLS_GCM_ENCRYPT,networks.size,scanData,12,
+          context,sizeof context,networks.bytes,scanData+12,16,scanData+12+networks.size)==0;
+    mbedtls_gcm_free(&gcm);
+    mbedtls_platform_zeroize(key,sizeof key);
+    scanSize=ok?28+networks.size:0;
+    state=ok?ScanReady:ScanFailed;
+}
 void expire(int64_t uptime) {
     if(started && !open(uptime)) {
         started=false;
