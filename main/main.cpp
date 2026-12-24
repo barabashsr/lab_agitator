@@ -315,7 +315,6 @@ extern "C" void app_main() {
             if(!blocked && !code.active() && ui.state==Stopped && ui.menu==Home &&
                !ui.edit && !input && !start.down && !push.down && setup::connected(ticket)) {
                 code.begin(ticket,now,esp_random());
-                if(code.until>setup::windowMs) code.until=setup::windowMs;
                 setup::answer(ticket,code.digits);
                 input=true;
             } else setup::answer(ticket,nullptr);

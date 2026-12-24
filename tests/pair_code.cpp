@@ -4,13 +4,13 @@ int main() {
     PairCode code;
     Frame f;
     assert(!code.active());
-    code.begin(7,50,1234);
-    assert(code.until==120050 && code.ticket==7 && !strcmp(code.digits,"001234"));
+    code.begin(7,50,34);
+    assert(code.until==120050 && code.ticket==7 && !strcmp(code.digits,"034"));
     f.renderCode(code,50);
     code.clear();
     assert(!code.active() && !code.digits[0]);
     code.begin(0,0,999999);
-    assert(code.active() && !code.ticket && !strcmp(code.digits,"999999"));
+    assert(code.active() && !code.ticket && !strcmp(code.digits,"999"));
     f.renderCode(code,119999);
     assert(connection("pair")==Connection::Offline && connection("wifi")==Connection::Offline);
     assert(connection("broker")==Connection::Wifi && connection("clock")==Connection::Wifi);

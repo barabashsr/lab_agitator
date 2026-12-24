@@ -38,7 +38,7 @@ function screen(){
  }
  if(pairUntil){
   label('ONLINE PAIRING',64,2,1,.5)
-  label('012345',11,16,3)
+  label('012',30,12,4)
   label('EXPIRES IN '+Math.ceil((pairUntil-performance.now())/1000)+' S',64,43,1,.5)
   label('CLICK TO CANCEL',64,55,1,.5)
   return pixels

@@ -48,24 +48,22 @@ func offerCode(b *Bridge, digits string, retain bool) {
 }
 func TestOnlinePairing(t *testing.T) {
 	b := testBridge(t)
-	good := `{"mode":"online","code":"012345"}`
-	bad := `{"mode":"online","code":"012346"}`
+	good := `{"mode":"online","code":"012"}`
+	bad := `{"mode":"online","code":"013"}`
 	api(t, b, "state", "", nil, 401)
 	api(t, b, "wifi", "{}", nil, 401)
-	offerCode(b, "012345", true)
+	offerCode(b, "012", true)
 	api(t, b, "pair", good, nil, 409)
-	offerCode(b, "012345", false)
-	for i := 0; i < 3; i++ {
-		api(t, b, "pair", bad, nil, 409)
-	}
+	offerCode(b, "012", false)
+	api(t, b, "pair", bad, nil, 409)
 	api(t, b, "pair", good, nil, 409)
-	offerCode(b, "012345", false)
+	offerCode(b, "012", false)
 	b.access.until = time.Now().Add(-time.Second)
 	api(t, b, "pair", good, nil, 409)
-	offerCode(b, "012345", false)
+	offerCode(b, "012", false)
 	offerCode(b, "cancel", false)
 	api(t, b, "pair", good, nil, 409)
-	offerCode(b, "012345", false)
+	offerCode(b, "012", false)
 	w := api(t, b, "pair", good, nil, 200)
 	api(t, b, "pair", good, nil, 409)
 	c := w.Result().Cookies()[0]
@@ -100,12 +98,12 @@ func TestBluetoothPairing(t *testing.T) {
 		if err != nil || len(raw) != 16 {
 			t.Fatal("bad nonce")
 		}
-		proof := b.access.mac("PAIR", raw, []byte("000012"))[:16]
-		return w.Result().Cookies()[0], fmt.Sprintf(`{"mode":"ble","code":"000012","proof":"%x"}`, proof)
+		proof := b.access.mac("PAIR", raw, []byte("002"))[:16]
+		return w.Result().Cookies()[0], fmt.Sprintf(`{"mode":"ble","code":"002","proof":"%x"}`, proof)
 	}
 	c, body := challenge()
 	api(t, b, "pair", body, nil, 409)
-	api(t, b, "pair", strings.Replace(body, "000012", "000011", 1), c, 409)
+	api(t, b, "pair", strings.Replace(body, "002", "001", 1), c, 409)
 	api(t, b, "pair", body, c, 409)
 	c, body = challenge()
 	w := api(t, b, "pair", body, c, 200)

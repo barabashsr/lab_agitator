@@ -3,7 +3,6 @@
 #include <cstdio>
 
 int main() {
-    assert(setup::open(0) && setup::open(299999) && !setup::open(300000));
     setup::Packet p;
     uint8_t part[20]{};
     part[0]=1;
@@ -47,5 +46,5 @@ int main() {
     for(int i=0;i<20;++i){name[0]='A'+i;list.add(name,-50);}
     assert(list.bytes[0]==12 && list.size==6+11*34);
     assert(!w.unpack(setup::scanRequest,sizeof setup::scanRequest));
-    puts("BLE window, chunk ordering and Wi-Fi length tests passed.");
+    puts("BLE scan list, chunk ordering and Wi-Fi length tests passed.");
 }

@@ -18,7 +18,7 @@ const page=await browser.newPage({viewport:{width:390,height:844}});
 page.on('pageerror',e=>console.error(e.message));
 let c;try {
  assert.equal(service.exitCode,null);
- await page.exposeFunction('deviceProof',nonce=>Array.from(crypto.createHmac('sha256',seed).update('PAIR').update(Buffer.from(nonce)).update('010023').digest().subarray(0,16)));
+ await page.exposeFunction('deviceProof',nonce=>Array.from(crypto.createHmac('sha256',seed).update('PAIR').update(Buffer.from(nonce)).update('023').digest().subarray(0,16)));
  // Test offline setup with an ATT-sized fake BLE transport and real Web Crypto.
  const network='Lab Wi-Fi 01', password='test-credential-only';
  const challenge=Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12]);
@@ -80,12 +80,12 @@ let c;try {
  assert.equal(await page.locator('html').getAttribute('lang'),'ru');
  assert.equal(await page.locator('#near').innerText(),'Через Bluetooth');
  await page.click('#near');
- await page.fill('#code','010024',{timeout:3500});
+ await page.fill('#code','024',{timeout:3500});
  await page.click('#pairSubmit');
  await page.waitForFunction(()=>document.querySelector('#error').textContent.includes('неверный'),null,{timeout:3500});
  assert(await page.locator('#panel').isHidden());
  await page.click('#near');
- await page.fill('#code','010023',{timeout:3500});
+ await page.fill('#code','023',{timeout:3500});
  await page.click('#pairSubmit');
  await page.waitForSelector('#panel',{timeout:5000});
  assert.equal(await page.locator('#toggle').isDisabled(),true);
@@ -124,7 +124,7 @@ let c;try {
  let messages=0;
  c.on('message',(topic,p,pk)=>{
   assert.equal(topic,base+'command'); assert(!pk.retain);assert.equal(pk.qos,0);
-  if(p.toString()==='paired 098765')return;
+  if(p.toString()==='paired 098')return;
   const [boot,seq,revision,time,action,rpm,seconds,slot]=p.toString().split(' ');
   assert.equal(boot,s.boot);assert.equal(Number(revision),s.revision); messages++;
   if(action==='start'){s.rpm_tenths=+rpm;s.duration_s=+seconds;s.state='playing'}
@@ -144,8 +144,8 @@ let c;try {
  await other.goto(pageAddress);
  await other.click('#away',{timeout:6000});
  assert.equal(await other.locator('#near').isVisible(),false);
- await c.publishAsync(base+'pair','098765');
- await other.fill('#code','098765');
+ await c.publishAsync(base+'pair','098');
+ await other.fill('#code','098');
  await other.click('#pairSubmit');
  await other.waitForSelector('#panel',{timeout:5000});
  await other.reload();await other.waitForSelector('#panel',{timeout:5000});

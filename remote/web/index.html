@@ -9,15 +9,15 @@
 <section id="login">
 <div class="split"><h2 id="loginTitle">Подключение</h2><small id="presence" role="status">Проверка…</small></div>
 <div id="choices">
-<p>Чтобы управлять мешалкой из этого браузера, введите шесть цифр с её экрана.</p>
+<p>Чтобы управлять мешалкой из этого браузера, введите три цифры с её экрана.</p>
 <button id="near" class="primary"><svg width="20" height="22" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l12 12-6 4V2l6 4L4 18"/></svg>Через Bluetooth</button>
-<p id="nearHint">Рядом с мешалкой. Остановите её. Bluetooth доступен первые пять минут после включения.</p>
+<p id="nearHint">Для первого подключения подойдите к мешалке и остановите её. Wi-Fi на самой мешалке не нужен.</p>
 <button id="away" disabled>Через интернет</button>
 <p id="awayHint">Доступно, когда мешалка подключена к серверу.</p>
 </div>
 <form id="pairForm" hidden>
 <p id="how"></p>
-<label>Код с экрана мешалки<input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="000000" autocomplete="one-time-code" required></label>
+<label>Код с экрана мешалки<input id="code" type="text" inputmode="numeric" pattern="[0-9]{3}" minlength="3" maxlength="3" placeholder="000" autocomplete="one-time-code" required></label>
 <button class="primary" id="pairSubmit">Подключить браузер</button>
 <button type="button" class="link" id="cancelPair">Назад</button>
 </form>
@@ -57,7 +57,7 @@
 </div>
 <dialog id="setup" aria-labelledby="setupTitle">
 <div class="split"><h2 id="setupTitle">Настройка Wi-Fi</h2><button id="closeSetup" class="link">Закрыть</button></div>
-<p>Остановите мешалку и держите телефон рядом. Bluetooth доступен пять минут после включения или перезагрузки.</p>
+<p>Остановите мешалку и держите телефон рядом. Мешалка найдёт доступные сети по Bluetooth.</p>
 <button id="find" class="primary">Найти Agitator 01</button>
 <p id="wifiStatus" role="status"></p>
 <div id="wifiFields" hidden>

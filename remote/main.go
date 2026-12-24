@@ -116,10 +116,9 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 	}
 	if p.TopicName == prefix+"pair" && !p.FixedHeader.Retain && p.FixedHeader.Qos == 0 && !p.FixedHeader.Dup && b.access != nil {
 		b.access.code = ""
-		if sixDigits.Match(p.Payload) && b.live(time.Now()) && b.state.State == "stopped" && b.state.OLED {
+		if threeDigits.Match(p.Payload) && b.live(time.Now()) && b.state.State == "stopped" && b.state.OLED {
 			b.access.code = string(p.Payload)
 			b.access.until = time.Now().Add(codeLife)
-			b.access.attempts = 0
 		}
 		return
 	}

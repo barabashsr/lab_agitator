@@ -7,12 +7,12 @@
 struct PairCode {
     uint32_t ticket=0;
     int64_t until=0;
-    char digits[7]={};
+    char digits[4]={};
     bool active() const { return until!=0; }
     void begin(uint32_t source,int64_t now,uint32_t number) {
         ticket=source;
         until=now+120000;
-        snprintf(digits,sizeof digits,"%06u",unsigned(number%1000000));
+        snprintf(digits,sizeof digits,"%03u",unsigned(number%1000));
     }
     void clear() {*this=PairCode{};}
 };

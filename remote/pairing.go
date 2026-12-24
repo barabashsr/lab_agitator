@@ -21,7 +21,7 @@ const claimName = "agitator_claim"
 const codeLife = 2 * time.Minute
 const sessionLife = 180 * 24 * time.Hour
 
-var sixDigits = regexp.MustCompile("^[0-9]{6}$")
+var threeDigits = regexp.MustCompile("^[0-9]{3}$")
 
 type Browser struct {
 	ID      string    `json:"id"`
@@ -48,7 +48,6 @@ type Access struct {
 	limits   map[string]budget
 	code     string
 	until    time.Time
-	attempts int
 }
 
 func loadAccess(secret []byte, dir string) (*Access, error) {
@@ -201,7 +200,7 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		valid := false
-		if sixDigits.MatchString(p.Code) {
+		if threeDigits.MatchString(p.Code) {
 			switch p.Mode {
 			case "ble":
 				c, ok := a.claims[claim]
@@ -211,13 +210,10 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 				valid = ok && err == nil && hmac.Equal(proof, a.mac("PAIR", c.nonce, []byte(p.Code))[:16])
 			case "online":
 				if a.code != "" && b.live(now) && b.state.State == "stopped" && b.state.OLED {
-					a.attempts++
 					valid = hmac.Equal([]byte(p.Code), []byte(a.code))
-					if valid || a.attempts >= 3 {
-						// Close the matching screen on consumption or exhausted guesses.
-						b.publish([]byte("paired " + a.code))
-						a.code = ""
-					}
+					// One guess per physical reveal, including incorrect guesses.
+					b.publish([]byte("paired " + a.code))
+					a.code = ""
 				}
 			}
 		}

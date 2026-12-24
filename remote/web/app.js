@@ -31,7 +31,7 @@ function enter(method){
  mode=method;
  $('loginTitle').textContent=method==='ble'?'Через Bluetooth':'Через интернет';
  $('how').textContent=method==='ble'
-  ?'Введите шесть цифр с экрана мешалки до конца обратного отсчёта.'
+  ?'Введите три цифры с экрана мешалки до конца отсчёта. На каждый код даётся одна попытка.'
   :'На остановленной мешалке выделите PRESETS, не открывая меню. Удерживайте ручку две секунды и отпустите. Введите код с экрана или попросите человека рядом с мешалкой прочитать его вам.';
  $('choices').hidden=true;$('pairForm').hidden=false;
  $('error').textContent=$('code').value='';
@@ -74,7 +74,7 @@ $('near').onclick=async()=>{
   channel=control;proofChannel=proof;enter('ble');
  }catch(e){
   if(ticket===session){
-   back();$('error').textContent=e.name==='NotFoundError'?'Устройство не выбрано. Bluetooth доступен пять минут после включения.':errorText(e);
+   back();$('error').textContent=e.name==='NotFoundError'?'Устройство не выбрано. Включите Bluetooth и подойдите ближе.':errorText(e);
   }
  }finally{$('near').disabled=!navigator.bluetooth}
 };
@@ -248,7 +248,7 @@ async function connectBLE(ticket){
  bleDevice=device;
  device.addEventListener('gattserverdisconnected',()=>{
   if(ticket!==session)return;
-  const message='Связь по Bluetooth прервалась. Если прошло пять минут, остановите мешалку, отключите питание двигателя и нажмите RST.';
+  const message='Связь по Bluetooth прервалась. Подключитесь заново.';
   if(paired){closeBluetooth();feedback(message)}
   else{back();$('error').textContent=message}
  },{once:true});
@@ -274,7 +274,7 @@ $('find').onclick=async()=>{
  }catch(e){
   if(ticket===session){
    closeBluetooth();
-   feedback(e.name==='NotFoundError'?'Устройство не выбрано. Проверьте Bluetooth и время с момента включения.':'Не удалось подключиться. Разрешите браузеру доступ к Bluetooth и повторите попытку.');
+   feedback(e.name==='NotFoundError'?'Устройство не выбрано. Включите Bluetooth и подойдите ближе.':'Не удалось подключиться. Разрешите браузеру доступ к Bluetooth и повторите попытку.');
   }
  }finally{$('find').disabled=false}
 };
@@ -376,7 +376,7 @@ async function networkAction(scan){
    if(!scan&&code===2){closeBluetooth();feedback('Сеть Wi-Fi сохранена. Данные появятся, когда мешалка подключится к серверу.');return}
    if(scan)showNames([]);
    feedback(({3:'Нет подключения. Проверьте название, пароль и сигнал сети 2,4 ГГц.',
-    4:'Остановите мешалку и повторите попытку в течение пяти минут после включения.',
+    4:'Остановите мешалку и повторите попытку.',
     5:'Не удалось сохранить сеть. Сохранены прежние настройки.',
     6:'Ошибка проверки данных. Проверьте профиль платы.',
     9:'Модуль Wi-Fi занят. Обновите список или введите название.',

@@ -23,10 +23,14 @@ constexpr char tag[]="setup", name[]="Agitator 01";
 ble_uuid128_t service=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x00,0x13,0x7d,0x9c);
 ble_uuid128_t channel=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x01,0x13,0x7d,0x9c);
 ble_uuid128_t pairing=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x02,0x13,0x7d,0x9c);
-struct Answer {uint32_t ticket; char digits[6];};
+struct Answer {uint32_t ticket; char digits[3];};
 QueueHandle_t replies;
 std::atomic<uint32_t> current{0}, pending{0};
 uint32_t counter=0;
+// A fresh proof consumes an attempt even if the browser never replies.
+// Limit unattended guesses across reconnects, without limiting paired sessions.
+int64_t proofsAt[3]={};
+unsigned proofIndex=0;
 uint8_t nonce[16]{},proof[17]{};
 QueueHandle_t incoming;
 std::atomic<Status> state{Ready};
@@ -39,7 +43,6 @@ uint8_t scanChallenge[12],scanData[28+sizeof(Networks::bytes)];
 size_t scanSize=0;
 int selectedPart=-1;
 constexpr int partSize=18;
-bool started=false;
 int64_t elapsed() {return esp_timer_get_time()/1000;}
 
 bool mac(const uint8_t *input,size_t length,uint8_t *out) {
@@ -47,8 +50,8 @@ bool mac(const uint8_t *input,size_t length,uint8_t *out) {
                            secret,32,input,length,out)==0;
 }
 int pairAccess(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
-    if(!open(elapsed())) return BLE_ATT_ERR_UNLIKELY;
     if(ctx->op==BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        if(proofsAt[proofIndex]>elapsed()) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
         uint16_t length=0;
         if(ble_hs_mbuf_to_flat(ctx->om,nonce,sizeof nonce,&length) || length!=sizeof nonce)
             return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
@@ -63,10 +66,12 @@ int pairAccess(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
     if(xQueueReceive(replies,&a,0)==pdTRUE && a.ticket==current && proof[0]==1) {
         proof[0]=3;
         if(a.digits[0]) {
-            uint8_t message[26]={'P','A','I','R'},digest[32];
+            uint8_t message[23]={'P','A','I','R'},digest[32];
             memcpy(message+4,nonce,16);
-            memcpy(message+20,a.digits,6);
+            memcpy(message+20,a.digits,3);
             if(mac(message,sizeof message,digest)) {
+                proofsAt[proofIndex]=elapsed()+600000;
+                proofIndex=(proofIndex+1)%3;
                 proof[0]=2;
                 memcpy(proof+1,digest,16);
             }
@@ -100,7 +105,7 @@ void accept() {
     if(scan) memcpy(scanChallenge,challenge,sizeof challenge);
     esp_fill_random(challenge,sizeof challenge);
     Network candidate;
-    if(ok && (scan || candidate.unpack(plain,length)) && open(elapsed())) {
+    if(ok && (scan || candidate.unpack(plain,length))) {
         state=scan?Scanning:Joining;
         if(xQueueSend(incoming,&candidate,0)!=pdTRUE) state=Busy;
     } else state=Invalid;
@@ -109,7 +114,6 @@ void accept() {
     frame.reset();
 }
 int access(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
-    if(!open(elapsed())) return BLE_ATT_ERR_UNLIKELY;
     if(ctx->op==BLE_GATT_ACCESS_OP_READ_CHR) {
         if(selectedPart>=0 && state==ScanReady) {
             uint8_t chunk[20]={0x40,uint8_t(selectedPart)};
@@ -142,8 +146,6 @@ int access(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
 }
 int event(ble_gap_event*,void*);
 void advertise() {
-    int64_t remaining=windowMs-elapsed();
-    if(remaining<=0) return;
     ble_hs_adv_fields fields{};
     fields.flags=BLE_HS_ADV_F_DISC_GEN|BLE_HS_ADV_F_BREDR_UNSUP;
     fields.uuids128=&service;
@@ -154,9 +156,9 @@ void advertise() {
     params.conn_mode=BLE_GAP_CONN_MODE_UND;
     params.disc_mode=BLE_GAP_DISC_MODE_GEN;
     if(ble_gap_adv_set_fields(&fields) || ble_gap_adv_rsp_set_fields(&scan) ||
-       ble_gap_adv_start(addressType,nullptr,int32_t(remaining),&params,event,nullptr))
+       ble_gap_adv_start(addressType,nullptr,BLE_HS_FOREVER,&params,event,nullptr))
         ESP_LOGE(tag,"BLE advertising failed");
-    else ESP_LOGI(tag,"BLE Wi-Fi setup available for %d s",int(remaining/1000));
+    else ESP_LOGI(tag,"BLE available");
 }
 int event(ble_gap_event *e,void*) {
     if(e->type==BLE_GAP_EVENT_CONNECT && !e->connect.status) {
@@ -200,15 +202,14 @@ bool start(const uint8_t *key) {
        ble_gatts_add_svcs(services)) {nimble_port_deinit();return false;}
     ble_hs_cfg.sync_cb=syncHost;
     nimble_port_freertos_init(host);
-    started=true;
     return true;
 }
 uint32_t requested() {return pending.exchange(0);}
-bool connected(uint32_t ticket) {return ticket && current==ticket && open(elapsed());}
+bool connected(uint32_t ticket) {return ticket && current==ticket;}
 void answer(uint32_t ticket,const char *digits) {
     if(!connected(ticket)) return;
     Answer a{ticket,{}};
-    if(digits) memcpy(a.digits,digits,6);
+    if(digits) memcpy(a.digits,digits,3);
     xQueueOverwrite(replies,&a);
 }
 bool take(Network &c) {return incoming && xQueueReceive(incoming,&c,0)==pdTRUE;}
@@ -229,12 +230,5 @@ void scanned(const Networks &networks) {
     mbedtls_platform_zeroize(key,sizeof key);
     scanSize=ok?28+networks.size:0;
     state=ok?ScanReady:ScanFailed;
-}
-void expire(int64_t uptime) {
-    if(started && !open(uptime)) {
-        started=false;
-        if(!nimble_port_stop() && nimble_port_deinit()==ESP_OK) ESP_LOGI(tag,"BLE setup closed");
-        else ESP_LOGW(tag,"BLE shutdown incomplete, setup disabled");
-    }
 }
 }

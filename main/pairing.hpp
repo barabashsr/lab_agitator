@@ -3,8 +3,6 @@
 #include <cstring>
 
 namespace setup {
-constexpr int64_t windowMs=300000;
-inline bool open(int64_t uptime) {return uptime>=0 && uptime<windowMs;}
 enum Status : uint8_t { Ready, Joining, Saved, Failed, Busy, Storage, Invalid,
                         Scanning, ScanReady, ScanFailed, NotFound, AuthFailed, Incompatible };
 
@@ -72,5 +70,4 @@ void answer(uint32_t ticket,const char *digits);
 bool take(Network &candidate);
 void result(Status status);
 void scanned(const Networks &networks);
-void expire(int64_t uptime);
 }

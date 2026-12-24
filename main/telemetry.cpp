@@ -35,13 +35,13 @@ QueueHandle_t samples, commands, approvals;
 std::atomic<uint32_t> paired{0};
 uint32_t numeric(const char *digits) {
     uint32_t n=1;
-    for(int i=0;i<6;++i) {
+    for(int i=0;i<3;++i) {
         if(digits[i]<'0' || digits[i]>'9') return 0;
         n=n*10+digits[i]-'0';
     }
     return n;
 }
-struct Approval {int64_t created; char digits[6];};
+struct Approval {int64_t created; char digits[3];};
 EventGroupHandle_t events;
 std::atomic<const char *> link{"off"};
 struct Config {
@@ -113,7 +113,7 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
               event->data_len==event->total_data_len && event->topic &&
               size_t(event->topic_len)==strlen(c.topics.command) &&
               !memcmp(event->topic,c.topics.command,event->topic_len)) {
-        if(event->data_len==13 && !memcmp(event->data,"paired ",7)) {
+        if(event->data_len==10 && !memcmp(event->data,"paired ",7)) {
             paired=numeric(event->data+7);
             return;
         }
@@ -289,11 +289,10 @@ void run(Config &c) {
         Sample sample;
         bool fresh=xQueueReceive(samples,&sample,pdMS_TO_TICKS(500))==pdTRUE;
         int64_t now=esp_timer_get_time()/1000;
-        setup::expire(now);
         if(fresh) stopped=sample.state==Stopped;
         setup::Network candidate;
         if(setup::take(candidate)) {
-            if(!stopped || !setup::open(now)) setup::result(setup::Busy);
+            if(!stopped) setup::result(setup::Busy);
             else if(!candidate.ssid[0]) scanNetworks();
             else {
                 if(mqtt) {
@@ -335,7 +334,7 @@ void run(Config &c) {
         link="online";
         Approval code;
         if(approvals && xQueueReceive(approvals,&code,0)==pdTRUE && now-code.created<2500)
-            esp_mqtt_client_publish(mqtt,c.topics.pair,code.digits,6,0,0);
+            esp_mqtt_client_publish(mqtt,c.topics.pair,code.digits,3,0,0);
         if(!fresh || now-sample.uptime>1500) continue;
         timeval tv;
         gettimeofday(&tv,nullptr);
@@ -381,7 +380,7 @@ bool submitCode(const char *digits,int64_t now) {
     paired=0;
     if(!approvals || !events || !(xEventGroupGetBits(events)&brokerReady)) return false;
     Approval a{now,{}};
-    memcpy(a.digits,digits,6);
+    memcpy(a.digits,digits,3);
     return xQueueOverwrite(approvals,&a)==pdTRUE;
 }
 void offer(const Sample &sample) {

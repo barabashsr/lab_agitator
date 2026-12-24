@@ -97,7 +97,7 @@ struct Frame {
         memset(pages,0,sizeof pages);
         for(auto &page:pages) page[0]=0x40;
         centered(code.ticket?"BLUETOOTH PAIRING":"ONLINE PAIRING",64,2);
-        text(code.digits,11,16,3);
+        text(code.digits,30,12,4);
         char buf[32];
         snprintf(buf,sizeof buf,"EXPIRES IN %d S",int((code.until-now+999)/1000));
         centered(buf,64,43);
