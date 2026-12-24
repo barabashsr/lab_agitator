@@ -16,14 +16,20 @@ const document = {
     }
   }
 }
-let now = 0
+let now = 0, writes = 0
+const storage = new Map()
+const localStorage = {
+  getItem(key) { return storage.get(key) ?? null },
+  setItem(key, value) { storage.set(key, value); writes++ }
+}
 const timers = new Map()
-const context = vm.createContext({
-  document, window: {}, performance: { now: () => now },
+const boot = () => vm.createContext({
+  document, localStorage, window: {}, performance: { now: () => now },
   setTimeout(fn, ms) { timers.set(fn, now + ms); return fn },
   clearTimeout(fn) { timers.delete(fn) },
   setInterval(fn) { context.refresh = fn }
 })
+let context = boot()
 const run = code => vm.runInContext(code, context)
 const check = expression => assert.ok(run(expression), expression)
 function advance(ms) {
@@ -90,3 +96,25 @@ check('options()[choice]==="STOP+LOAD" && state===2')
 run('press()')
 check('state===0 && rpm===-3 && duration===10 && !runtime && !elapsed')
 console.log('Preset save, cancel and stop before loading passed.')
+assert.equal(writes, 1)
+run('duration=900')
+tap()
+advance(59999 - now)
+assert.equal(writes, 1)
+advance(1)
+assert.equal(writes, 2)
+advance(60000)
+assert.equal(writes, 2)
+check('state===1 && remaining()<900')
+context = boot()
+run(script)
+check('!state && rpm===-3 && duration===900 && !elapsed && !runtime && slots[0].duration===10')
+advance(60000)
+assert.equal(writes, 2)
+run('rpm=0;duration=0')
+advance(60000)
+assert.equal(writes, 3)
+context = boot()
+run(script)
+check('!state && !rpm && !duration')
+console.log('Minute saves, unchanged settings and stopped reload checks passed.')
