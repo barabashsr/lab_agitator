@@ -42,7 +42,7 @@ uint32_t numeric(const char *digits) {
     }
     return n;
 }
-struct Approval {int64_t created; char digits[3];};
+struct Approval {int64_t created; char payload[16];};
 EventGroupHandle_t events;
 std::atomic<const char *> link{"off"};
 struct Config {
@@ -119,7 +119,7 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
             return;
         }
         Command command;
-        if(decode(event->data,event->data_len,c.boot,command)) xQueueSend(commands,&command,0);
+        if(decode(event->data,event->data_len,c.boot,command,true)) xQueueSend(commands,&command,0);
     }
 }
 void restoreNetwork(setup::Network &saved) {
@@ -335,7 +335,7 @@ void run(Config &c) {
         link="online";
         Approval code;
         if(approvals && xQueueReceive(approvals,&code,0)==pdTRUE && now-code.created<2500)
-            esp_mqtt_client_publish(mqtt,c.topics.pair,code.digits,3,0,0);
+            esp_mqtt_client_publish(mqtt,c.topics.pair,code.payload,0,0,0);
         if(!fresh || now-sample.uptime>1500) continue;
         timeval tv;
         gettimeofday(&tv,nullptr);
@@ -378,11 +378,12 @@ bool take(Command &command) {
 bool claimed(const char *digits) {
     return paired.exchange(0)==numeric(digits);
 }
-bool submitCode(const char *digits,int64_t now) {
+bool submitCode(const char *digits,int64_t now,uint32_t request) {
     paired=0;
     if(!approvals || !events || !(xEventGroupGetBits(events)&brokerReady)) return false;
     Approval a{now,{}};
-    memcpy(a.digits,digits,3);
+    if(request) snprintf(a.payload,sizeof a.payload,"%" PRIu32 " %.3s",request,digits);
+    else memcpy(a.payload,digits,3);
     return xQueueOverwrite(approvals,&a)==pdTRUE;
 }
 void offer(const Sample &sample) {

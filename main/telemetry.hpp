@@ -63,7 +63,7 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
         pos+=size;
         return true;
     };
-    if(!add(",\"revision\":%" PRIu32 ",\"ack\":%" PRIu32 ",\"result\":\"%s\",\"slots\":[",
+    if(!add(",\"reveal\":true,\"revision\":%" PRIu32 ",\"ack\":%" PRIu32 ",\"result\":\"%s\",\"slots\":[",
             s.panel.revision,s.panel.ack,s.panel.result)) return false;
     for(int i=0;i<cfg::presetCount;++i) {
         if(i && !add("%s",",")) return false;
@@ -76,7 +76,7 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
 // Only the explicitly provisioned WebSocket profile accepts commands.
 bool take(Command &command);
 bool claimed(const char *digits);
-bool submitCode(const char *digits,int64_t now);
+bool submitCode(const char *digits,int64_t now,uint32_t request=0);
 void start();
 void offer(const Sample &sample);
 const char *status();

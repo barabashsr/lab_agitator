@@ -40,5 +40,23 @@ int main() {
     ui.used[9]=true; ui.slots[9]={-7,410};
     assert(send(Operation::Start) && send(Operation::Load) && ui.state==Stopped && ui.value.speed==-7);
     assert(send(Operation::Stop));
+    const char *reveal="0000000000000001 100 1 101 reveal 0 0 0";
+    assert(!parse(reveal)); // Local BLE command decoder
+    assert(lab::decode(reveal,strlen(reveal),1,c,true));
+    assert(!canReveal(ui,c,r,0,110,false)); // revision mismatch
+    c.revision=r.revision;
+    assert(canReveal(ui,c,r,0,110,false));
+    assert(!canReveal(ui,c,r,0,110,true));
+    assert(!canReveal(ui,c,r,c.seq,110,false));
+    assert(!canReveal(ui,c,r,0,4602,false));
+    ui.edit=true;
+    assert(!canReveal(ui,c,r,0,110,false));
+    ui.edit=false;ui.menu=Slots;
+    assert(!canReveal(ui,c,r,0,110,false));
+    ui.menu=Home;
+    for(auto state:{Playing,Paused}) {
+        ui.state=state;
+        assert(!canReveal(ui,c,r,0,110,false));
+    }
     puts("Remote guards, ten slots, timer, pause, replay and expiry checks passed.");
 }

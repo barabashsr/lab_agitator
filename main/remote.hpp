@@ -5,7 +5,7 @@
 #include <cstring>
 
 namespace lab {
-enum class Operation {Start,Pause,Resume,Stop,Set,Load,Save};
+enum class Operation {Start,Pause,Resume,Stop,Set,Load,Save,Reveal};
 struct Command {
     uint32_t seq=0, revision=0;
     int64_t sampled=0;
@@ -15,7 +15,7 @@ struct Command {
 };
 
 // Wire format is deliberately fixed and bounded. No partial payloads or defaults.
-inline bool decode(const char *data,size_t len,uint64_t boot,Command &out) {
+inline bool decode(const char *data,size_t len,uint64_t boot,Command &out,bool allowReveal=false) {
     if(len<20 || len>=112 || memchr(data,0,len)) return false;
     char line[112], expected[17], name[10]={};
     memcpy(line,data,len);
@@ -30,6 +30,11 @@ inline bool decode(const char *data,size_t len,uint64_t boot,Command &out) {
        size_t(n+17)!=len || !seq || seq>UINT32_MAX || rev>UINT32_MAX || c.sampled<0 ||
        !c.value.valid() || c.slot<0 || c.slot>cfg::presetCount) return false;
     c.seq=seq; c.revision=rev;
+    if(allowReveal && !strcmp(name,"reveal") && !c.slot && !c.value.speed && !c.value.seconds) {
+        c.action=Operation::Reveal;
+        out=c;
+        return true;
+    }
     const char *names[]={"start","pause","resume","stop","set","load","save"};
     for(int i=0;i<7;++i) if(!strcmp(name,names[i])) {
         c.action=Operation(i);
@@ -75,6 +80,7 @@ struct Remote {
         case Operation::Save:
             if(slot<0 || slot>=cfg::presetCount) return false;
             ui.pendingSave=slot; break;
+        case Operation::Reveal: return false;
         }
         ui.playOnRelease=false;
         changed();
@@ -82,6 +88,14 @@ struct Remote {
         return true;
     }
 };
+
+// Display requests do not acknowledge motor commands or change settings.
+inline bool canReveal(const Controller &ui,const Command &c,const Remote &remote,
+                      uint32_t previous,int64_t now,bool busy) {
+    return c.action==Operation::Reveal && !busy && ui.state==Stopped &&
+           !ui.edit && ui.menu==Home && c.revision==remote.revision &&
+           c.seq>previous && c.seq>remote.ack && now>=c.sampled && now-c.sampled<=4500;
+}
 
 struct Panel {
     uint32_t revision=0, ack=0;

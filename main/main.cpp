@@ -292,6 +292,7 @@ extern "C" void app_main() {
     uint32_t runNumber=0;
     lab::Remote remote,nearby;
     PairCode code;
+    uint32_t lastReveal=0;
     State previous=Stopped;
     int64_t nextSample=0;
     int detents=0;
@@ -325,7 +326,7 @@ extern "C" void app_main() {
                  strcmp(lab::status(),"online") || lab::claimed(code.digits)) ||
                click==Button::Hold || click==Button::Click)) {
             if(code.ticket) setup::answer(code.ticket,nullptr);
-            else lab::submitCode("cancel",now);
+            else lab::submitCode("cancel",now,code.request);
             code.clear();
             start.requireRelease();
             push.requireRelease();
@@ -381,14 +382,30 @@ extern "C" void app_main() {
         // invalidates stale commands across physical, BLE and MQTT controls.
         bool localLink=direct::take(command);
         bool received=localLink || lab::take(command);
+        if(received && command.action==lab::Operation::Reveal) {
+            const bool busy=blocked || code.active() || input || push.down || start.down ||
+                            low(cfg::push) || low(cfg::start) || strcmp(lab::status(),"online");
+            if(!localLink && lab::canReveal(ui,command,remote,lastReveal,now,busy)) {
+                lastReveal=command.seq;
+                code.begin(0,now,esp_random(),lastReveal);
+                if(!lab::submitCode(code.digits,now,lastReveal)) code.clear();
+                redraw=0;
+            }
+            received=false;
+        }
         lab::Remote &source=localLink?nearby:remote;
         source.revision=remote.revision;
         bool accepted=false;
         if(received && !blocked) {
-            accepted=source.apply(ui,command,now,code.active() || input || low(cfg::start) || low(cfg::push) ||
+            accepted=source.apply(ui,command,now,(code.active() && !code.request) || input || low(cfg::start) || low(cfg::push) ||
                                   push.down || start.down);
             remote.revision=source.revision;
             if(accepted) {
+                // A public pairing request never locks out a paired operator.
+                if(code.request) {
+                    lab::submitCode("cancel",now,code.request);
+                    code.clear();
+                }
                 if(command.action==lab::Operation::Stop || command.action==lab::Operation::Load) {
                     start.requireRelease();
                     push.requireRelease();
