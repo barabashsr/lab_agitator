@@ -2,8 +2,11 @@
 const $=id=>document.getElementById(id);
 let paired=false,current=null,online=false,dirty=false,waiting=null,polling=false,confirming=null,sending=false;
 const timeString=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(i=>String(i).padStart(2,'0')).join(':');
-const rpmString=n=>((n>0?'+':'')+(n/10).toFixed(1));
+const rpmString=n=>((n>0?'+':'')+(n/10).toFixed(1).replace('.',','));
 const notify=t=>$('message').textContent=t;
+function errorText(e){
+ return /[а-яё]/i.test(e.message)?e.message.trim():'Не удалось подключиться. Проверьте связь и повторите попытку.';
+}
 function lock(){
  $('setup').close();$('devices').close();closeBluetooth();
  paired=false;current=waiting=confirming=null;online=dirty=false;
@@ -19,17 +22,17 @@ function unlock(){
 let onlinePair=false,mode='',proofChannel,checking=false;
 function back(){
  mode='';proofChannel=null;closeBluetooth();
- $('loginTitle').textContent='Pair this browser';
+ $('loginTitle').textContent='Подключение';
  $('code').value=$('error').textContent='';
  $('choices').hidden=false;$('pairForm').hidden=true;
  $('near').disabled=!navigator.bluetooth;$('away').disabled=!onlinePair;
 }
 function enter(method){
  mode=method;
- $('loginTitle').textContent=method==='ble'?'Bluetooth pairing':'Online pairing';
+ $('loginTitle').textContent=method==='ble'?'Через Bluetooth':'Через интернет';
  $('how').textContent=method==='ble'
-  ?'Read the six digits on the stopped agitator. Enter them before the countdown ends.'
-  :'On the stopped agitator, highlight PRESETS without opening it. Hold the knob for two seconds and release. Enter the code, or ask someone there to read it to you.';
+  ?'Введите шесть цифр с экрана мешалки до конца обратного отсчёта.'
+  :'На остановленной мешалке выделите PRESETS, не открывая меню. Удерживайте ручку две секунды и отпустите. Введите код с экрана или попросите человека рядом с мешалкой прочитать его вам.';
  $('choices').hidden=true;$('pairForm').hidden=false;
  $('error').textContent=$('code').value='';
  $('code').focus();
@@ -42,14 +45,14 @@ async function discover(){
   if(paired)return;
   if(data.paired){if(!mode)unlock();return}
   onlinePair=data.online;
-  $('presence').textContent=onlinePair?'Online':'Offline';
+  $('presence').textContent=onlinePair?'В сети':'Нет связи';
   $('presence').dataset.live=onlinePair?'yes':'no';
   $('away').disabled=!onlinePair;
-  $('awayHint').textContent=onlinePair?'From anywhere · Ask someone near the agitator to read the code.':'Available once the agitator connects to the server.';
+  $('awayHint').textContent=onlinePair?'Из любого места. Попросите человека рядом с мешалкой прочитать код с экрана.':'Доступно, когда мешалка подключена к серверу.';
   $('away').classList.toggle('primary',onlinePair);
   $('near').classList.toggle('primary',!onlinePair);
  }catch{
-  $('presence').textContent='No server';$('presence').dataset.live='no';
+  $('presence').textContent='Нет сервера';$('presence').dataset.live='no';
   onlinePair=false;$('away').disabled=true;
  }finally{checking=false}
 }
@@ -58,7 +61,7 @@ $('cancelPair').onclick=back;
 $('near').onclick=async()=>{
  const ticket=++session;
  $('near').disabled=true;
- $('error').textContent='Select Agitator 01 in the Bluetooth picker.';
+ $('error').textContent='Выберите Agitator 01 в списке устройств Bluetooth.';
  try{
   const service=await connectBLE(ticket);
   if(!service||ticket!==session)return;
@@ -71,7 +74,7 @@ $('near').onclick=async()=>{
   channel=control;proofChannel=proof;enter('ble');
  }catch(e){
   if(ticket===session){
-   back();$('error').textContent=e.name==='NotFoundError'?'No device selected. Check the five-minute Bluetooth window.':e.message||'Reconnect and try again.';
+   back();$('error').textContent=e.name==='NotFoundError'?'Устройство не выбрано. Bluetooth доступен пять минут после включения.':errorText(e);
   }
  }finally{$('near').disabled=!navigator.bluetooth}
 };
@@ -83,7 +86,7 @@ $('pairForm').onsubmit=async e=>{
  try{
   if(mode==='ble'){
    const reply=await proofChannel.readValue();
-   if(reply.byteLength!==17||reply.getUint8(0)!==2)throw Error('No active code. Return to the stopped home screen and try again.');
+   if(reply.byteLength!==17||reply.getUint8(0)!==2)throw Error('Код недоступен. Остановите мешалку, выйдите из меню и повторите попытку.');
    body.proof=hex(new Uint8Array(reply.buffer,reply.byteOffset+1,16));
   }
   if(ticket!==session)return;
@@ -96,7 +99,7 @@ $('pairForm').onsubmit=async e=>{
  }catch(e){
   if(ticket===session){
    if(mode==='ble')back();
-   $('code').value='';$('error').textContent=e.message;
+   $('code').value='';$('error').textContent=errorText(e);
   }
  }finally{$('pairSubmit').disabled=$('cancelPair').disabled=false}
 };
@@ -106,24 +109,24 @@ async function listDevices(){
   $('deviceList').replaceChildren();$('deviceError').textContent='';
   for(const d of devices.sort((a,b)=>b.since.localeCompare(a.since))){
    const row=document.createElement('div'),label=document.createElement('div'),time=document.createElement('small'),remove=document.createElement('button');
-   row.className='split';label.textContent=d.current?'This browser':d.label;
-   time.textContent=new Date(d.since).toLocaleString();label.append(time);
-   remove.className='link';remove.textContent=d.current?'Sign out':'Remove';
+   row.className='split';label.textContent=d.current?'Этот браузер':(d.label==='Browser'?'Браузер':d.label);
+   time.textContent=new Date(d.since).toLocaleString('ru-RU');label.append(time);
+   remove.className='link';remove.textContent=d.current?'Выйти':'Отключить';
    remove.onclick=async()=>{
-    if(!confirm(d.current?'Sign out of this browser? You will need another code.':'Remove remote access for this browser?'))return;
+    if(!confirm(d.current?'Выйти из этого браузера? Для повторного входа понадобится новый код.':'Отозвать доступ у этого браузера?'))return;
     try{await request('revoke',{id:d.id});if(d.current)lock();else listDevices()}
-    catch(e){$('deviceError').textContent=e.message}
+    catch(e){$('deviceError').textContent=errorText(e)}
    };
    row.append(label,remove);$('deviceList').append(row);
   }
- }catch(e){$('deviceError').textContent=e.message}
+ }catch(e){$('deviceError').textContent=errorText(e)}
 }
 $('browsers').onclick=()=>{$('devices').showModal();listDevices()};
 $('closeDevices').onclick=()=>$('devices').close();
 $('rpm').oninput=$('time').oninput=()=>{dirty=true};
 function reset(){
  if(!current)return;
- $('rpm').value=(current.rpm_tenths/10).toFixed(1);
+ $('rpm').value=(current.rpm_tenths/10).toFixed(1).replace('.',',');
  $('time').value=timeString(current.duration_s); dirty=false;
 }
 $('revert').onclick=reset;
@@ -132,7 +135,7 @@ function buttons(){
  for(const id of ['set','toggle','load','save'])$(id).disabled=blocked;
  $('stop').disabled=!online||current?.state==='stopped';
  if(!current)return;
- $('toggle').textContent=({playing:'Pause',paused:'Resume',stopped:'Start'})[current.state];
+ $('toggle').textContent=({playing:'Пауза',paused:'Продолжить',stopped:'Пуск'})[current.state];
  $('load').disabled=blocked||!current.slots?.[$('slots').selectedIndex];
  $('save').disabled=blocked||!current.nvs_ok;
 }
@@ -140,40 +143,40 @@ $('slots').onchange=buttons;
 function draw(data){
  const s=data.sample;
  online=!!(s&&data.live&&s.oled_ok&&s.revision);
- $('status').textContent=online?s.state:(data.live?'Panel unavailable':'Offline');
+ $('status').textContent=online?({playing:'Работает',paused:'Пауза',stopped:'Остановлена'})[s.state]:(data.live?'Нет экрана':'Нет связи');
  $('status').dataset.live=online?'yes':'no';
- $('age').textContent=s?'Seen '+new Date(data.received).toLocaleTimeString():'No samples yet';
+ $('age').textContent=s?'Данные в '+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
  if(s){
   if(current?.boot!==s.boot){dirty=false;waiting=null}
   current=s;
   $('speed').textContent=rpmString(s.rpm_tenths);
-  $('timerLabel').textContent=!s.duration_s?'Elapsed':s.state==='stopped'?'Duration':'Remaining';
+  $('timerLabel').textContent=!s.duration_s?'Прошло':s.state==='stopped'?'Длительность':'Осталось';
   $('timer').textContent=timeString(s.duration_s?s.duration_s-Math.floor(s.interval_elapsed_ms/1000):Math.floor(s.active_ms/1000));
   $('progress').value=s.duration_s?s.interval_elapsed_ms/(1000*s.duration_s):0;
-  $('probe').textContent=s.temp_c==null?'No probe':s.temp_c.toFixed(1)+' °C';
-  $('run').textContent='Run '+s.run+' · '+s.presets+'/10 saved';
+  $('probe').textContent=s.temp_c==null?'Нет датчика':s.temp_c.toFixed(1).replace('.',',')+' °C';
+  $('run').textContent='Запуск '+s.run+' · '+s.presets+'/10 программ';
   if(!dirty)reset();
   (s.slots||[]).forEach((v,i)=>{
-    const text='P'+(i+1)+'   '+(v?rpmString(v[0])+' RPM   '+timeString(v[1]):'Empty');
+    const text='P'+(i+1)+'   '+(v?rpmString(v[0])+' об/мин   '+timeString(v[1]):'Свободно');
     if(!$('slots').options[i])$('slots').add(new Option(text,i+1));
     else if($('slots').options[i].text!==text)$('slots').options[i].text=text;
   });
  }
- if(!online)notify(s?'Last observation only. Controls locked.':'Waiting for the device to connect over Wi-Fi.');
+ if(!online)notify(s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к Wi-Fi.');
  else if(waiting&&s.ack===waiting.seq){
-  notify(s.result==='ok'?'Confirmed by the controller.':'Rejected by the controller · '+s.result);
+  notify(s.result==='ok'?'Команда выполнена.':({panel:'Завершите настройку на мешалке.',stale:'Данные устарели. Проверьте параметры.',invalid:'Проверьте параметры команды.',storage:'Не удалось сохранить программу.'})[s.result]||'Контроллер отклонил команду.');
   if(s.result==='ok'&&['load','set','start'].includes(waiting.action))reset();
   waiting=null;
- }else if(waiting&&Date.now()-waiting.time>6000){notify('No confirmation. Check the current state before retrying.');waiting=null}
- else if(!waiting&&/Waiting for the device|Last observation|Contact lost/.test($('message').textContent))notify('');
+ }else if(waiting&&Date.now()-waiting.time>6000){notify('Нет подтверждения. Проверьте состояние мешалки перед повторной попыткой.');waiting=null}
+ else if(!waiting&&/Ждём подключения|Показаны последние|Связь потеряна|Ожидание связи/.test($('message').textContent))notify('');
  buttons();
 }
 async function request(path,body){
  const headers={'X-Agitator-Request':'panel'};
  if(body)headers['Content-Type']='application/json';
  const response=await fetch('api/'+path,{credentials:'same-origin',method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(4500)});
- if(response.status===401){lock();$('error').textContent='Pair this browser to continue.';throw Error('Locked')}
- if(!response.ok)throw Error([409,429].includes(response.status)?await response.text():'Server unavailable.');
+ if(response.status===401){lock();$('error').textContent='Подключите браузер заново.';throw Error('Нет доступа')}
+ if(!response.ok)throw Error([409,429].includes(response.status)?await response.text():'Сервер недоступен.');
  return response.json();
 }
 async function poll(){
@@ -181,7 +184,7 @@ async function poll(){
  try{
   const data=await request('state');if(!paired)return;
   draw(data);
- }catch(e){if(paired){online=false;buttons();$('status').textContent='Disconnected';$('status').dataset.live='no';notify('Contact lost. Motion is unknown.');$('error').textContent=e.message}}
+ }catch(e){if(paired){online=false;buttons();$('status').textContent='Связь потеряна';$('status').dataset.live='no';notify('Связь потеряна. Проверьте вращение на месте.');$('error').textContent=errorText(e)}}
  finally{polling=false}
 }
 function prepare(action){
@@ -190,25 +193,25 @@ function prepare(action){
  if(action==='pause'||action==='stop')return send(body);
  let detail='';
  if(action==='set'||action==='start'){
-  const speed=$('rpm').valueAsNumber, time=$('time').value;
-  if(!$('rpm').checkValidity()||!/^\d\d:[0-5]\d:[0-5]\d$/.test(time))return notify('Enter −99.9 to 99.9 RPM and time as hh:mm:ss.');
+  const raw=$('rpm').value.trim().replace(',','.').replace('−','-'),speed=Number(raw),time=$('time').value;
+  if(!/^[+-]?\d{1,2}(?:\.\d)?$/.test(raw)||!/^\d\d:[0-5]\d:[0-5]\d$/.test(time))return notify('Введите скорость от −99,9 до 99,9 об/мин и время в формате чч:мм:сс.');
   body.rpm=Math.round(speed*10);body.seconds=time.split(':').reduce((n,i)=>n*60+Number(i),0);
-  if(action==='start'&&!body.rpm)return notify('Set a nonzero speed to start.');
-  detail=rpmString(body.rpm)+' RPM · '+(body.seconds?time:'continuous')+'. ';
+  if(action==='start'&&!body.rpm)return notify('Для пуска задайте ненулевую скорость.');
+  detail=rpmString(body.rpm)+' об/мин · '+(body.seconds?time:'без таймера')+'. ';
  }else if(action==='load'||action==='save'){
   body.slot=Number($('slots').value);
-  detail=action==='save'?'Save the device’s current settings to P'+body.slot+' and replace its contents. Unapplied edits are excluded.':'Stop any current run and load P'+body.slot+'. ';
- }else if(action==='resume')detail='Resume at '+rpmString(current.rpm_tenths)+' RPM. ';
- if(['resume','start'].includes(action)||(action==='set'&&current.state==='playing'))detail+='Confirm the rotating area is clear. The run continues if contact is lost.';
- $('question').textContent=({load:'Load preset?',save:'Save preset?',resume:'Resume rotation?',start:'Start rotation?',set:'Apply settings?'})[action];
+  detail=action==='save'?'Записать текущие параметры мешалки в P'+body.slot+' с заменой программы. Несохранённые правки формы не войдут в программу.':'Остановить мешалку и загрузить P'+body.slot+'. ';
+ }else if(action==='resume')detail='Продолжить со скоростью '+rpmString(current.rpm_tenths)+' об/мин. ';
+ if(['resume','start'].includes(action)||(action==='set'&&current.state==='playing'))detail+='Убедитесь, что зона вращения свободна. При потере связи работа продолжится.';
+ $('question').textContent=({load:'Загрузить программу?',save:'Сохранить программу?',resume:'Продолжить вращение?',start:'Запустить мешалку?',set:'Применить параметры?'})[action];
  $('details').textContent=detail;confirming=body;$('check').returnValue='cancel';$('check').showModal();
 }
 $('check').onclose=()=>{if(confirming&&$('check').returnValue==='yes')send(confirming);confirming=null};
 async function send(body){
- if(!online||body.boot!==current.boot||body.revision!==current.revision)return notify('Settings changed. Review and retry.');
- sending=true;buttons();notify('Sending request…');
- try{const response=await request('command',body);waiting={seq:response.seq,action:body.action,time:Date.now()};notify('Waiting for confirmation…')}
- catch(e){notify(e.message+' Verify the device before retrying.')}
+ if(!online||body.boot!==current.boot||body.revision!==current.revision)return notify('Параметры изменились. Проверьте их и повторите попытку.');
+ sending=true;buttons();notify('Отправка команды…');
+ try{const response=await request('command',body);waiting={seq:response.seq,action:body.action,time:Date.now()};notify('Ждём подтверждения…')}
+ catch(e){notify(errorText(e)+' Проверьте мешалку перед повторной попыткой.')}
  finally{sending=false;buttons();poll()}
 }
 $('toggle').onclick=()=>prepare(({stopped:'start',playing:'pause',paused:'resume'})[current.state]);
@@ -235,7 +238,7 @@ $('wifi').onclick=()=>{
  closeBluetooth();
  $('setup').showModal();
  $('find').disabled=!navigator.bluetooth;
- feedback(navigator.bluetooth?'':'Open this page in Chrome on Android and enable Bluetooth.');
+ feedback(navigator.bluetooth?'':'Откройте страницу в Chrome на Android и включите Bluetooth.');
 };
 $('closeSetup').onclick=()=>$('setup').close();
 $('setup').onclose=closeBluetooth;
@@ -245,7 +248,7 @@ async function connectBLE(ticket){
  bleDevice=device;
  device.addEventListener('gattserverdisconnected',()=>{
   if(ticket!==session)return;
-  const message='Bluetooth disconnected. If five minutes have passed, reset the stopped board with motor power off.';
+  const message='Связь по Bluetooth прервалась. Если прошло пять минут, остановите мешалку, отключите питание двигателя и нажмите RST.';
   if(paired){closeBluetooth();feedback(message)}
   else{back();$('error').textContent=message}
  },{once:true});
@@ -255,13 +258,13 @@ async function connectBLE(ticket){
 }
 function showNetwork(){
  $('find').hidden=true;$('wifiFields').hidden=false;
- $('manualName').hidden=true;$('networks').replaceChildren(new Option('Scanning…',''));
+ $('manualName').hidden=true;$('networks').replaceChildren(new Option('Поиск сетей…',''));
  networkAction(true);
 }
 $('find').onclick=async()=>{
  const ticket=++session;
  $('find').disabled=true;
- feedback('Choose Agitator 01 in the Bluetooth picker.');
+ feedback('Выберите Agitator 01 в списке устройств Bluetooth.');
  try{
   const service=await connectBLE(ticket);
   if(!service||ticket!==session)return;
@@ -271,7 +274,7 @@ $('find').onclick=async()=>{
  }catch(e){
   if(ticket===session){
    closeBluetooth();
-   feedback(e.name==='NotFoundError'?'No device selected. Check Bluetooth and the five-minute window.':'Unable to connect. Check Bluetooth permissions and try again.');
+   feedback(e.name==='NotFoundError'?'Устройство не выбрано. Проверьте Bluetooth и время с момента включения.':'Не удалось подключиться. Разрешите браузеру доступ к Bluetooth и повторите попытку.');
   }
  }finally{$('find').disabled=false}
 };
@@ -290,9 +293,9 @@ function chooseNetwork(){
 $('networks').onchange=chooseNetwork;
 function showNames(names){
  const select=$('networks');
- select.replaceChildren(new Option('Choose a network…',''));
- for(const {name,rssi} of names)select.add(new Option(name+'  ·  '+rssi+' dBm',name));
- select.add(new Option('Other or hidden network…','manual'));
+ select.replaceChildren(new Option('Выберите сеть…',''));
+ for(const {name,rssi} of names)select.add(new Option(name+'  ·  '+rssi+' дБм',name));
+ select.add(new Option('Другая или скрытая сеть…','manual'));
  // Distinguish the manual option by position, even for an SSID named "manual".
  select.selectedIndex=names.length?0:select.options.length-1;
  chooseNetwork();
@@ -344,16 +347,16 @@ async function readNames(control,ticket,{secret,challenge}){
 async function networkAction(scan){
  const ticket=session,control=channel;
  if(!control||!paired)return;
- if(online&&current?.state!=='stopped')return feedback('Stop the agitator before setting up Wi-Fi.');
+ if(online&&current?.state!=='stopped')return feedback('Перед настройкой Wi-Fi остановите мешалку.');
  const ssid=utf8.encode($('ssid').value),password=utf8.encode($('wifiPassword').value);
  if(!scan){
-  if(!ssid.length||ssid.length>32||ssid.includes(0))return feedback('Choose a network or type its name (1–32 bytes).');
-  if(password.length<8||password.length>63||password.includes(0))return feedback('Password must be 8–63 bytes.');
+  if(!ssid.length||ssid.length>32||ssid.includes(0))return feedback('Выберите сеть или введите её название (1–32 байта).');
+  if(password.length<8||password.length>63||password.includes(0))return feedback('Длина пароля от 8 до 63 байт.');
  }
  const plaintext=scan?utf8.encode('\x00SCAN-WIFI'):new Uint8Array([ssid.length,...ssid,...password]);
  busyNetwork(true);
  $('wifiPassword').value='';
- feedback(scan?'Scanning for 2.4 GHz networks…':'Connecting… This can take 20 seconds.');
+ feedback(scan?'Поиск сетей 2,4 ГГц…':'Подключаемся. Это может занять до 20 секунд.');
  try{
   const keys=await sendNetwork(control,ticket,plaintext);
   for(let i=0;i<60;i++){
@@ -367,26 +370,26 @@ async function networkAction(scan){
     const names=await readNames(control,ticket,keys);
     if(ticket!==session)return;
     showNames(names);
-    feedback(names.length?'Select a network, then enter its password.':'No compatible networks found. Retry or enter a name.');
+    feedback(names.length?'Выберите сеть и введите пароль.':'Подходящих сетей нет. Обновите список или введите название.');
     return;
    }
-   if(!scan&&code===2){closeBluetooth();feedback('Wi-Fi saved. The panel will update when the controller reaches the server.');return}
+   if(!scan&&code===2){closeBluetooth();feedback('Сеть Wi-Fi сохранена. Данные появятся, когда мешалка подключится к серверу.');return}
    if(scan)showNames([]);
-   feedback(({3:'Connection failed. Check the name, password and 2.4 GHz coverage.',
-    4:'Stop the agitator and retry within the five-minute window.',
-    5:'Could not save this network. Previous settings kept.',
-    6:'Setup credentials did not match. Check the board profile.',
-    9:'Radio busy. Scan again or enter a name.',
-    10:'Network not found. Scan again and check 2.4 GHz coverage.',
-    11:'Wi-Fi authentication failed. Check the password and signal.',
-    12:'Incompatible security. Choose a WPA2-Personal network.'})[code]||'No confirmation. Reconnect and check the panel.');
+   feedback(({3:'Нет подключения. Проверьте название, пароль и сигнал сети 2,4 ГГц.',
+    4:'Остановите мешалку и повторите попытку в течение пяти минут после включения.',
+    5:'Не удалось сохранить сеть. Сохранены прежние настройки.',
+    6:'Ошибка проверки данных. Проверьте профиль платы.',
+    9:'Модуль Wi-Fi занят. Обновите список или введите название.',
+    10:'Сеть не найдена. Обновите список и проверьте сигнал сети 2,4 ГГц.',
+    11:'Не удалось войти в сеть Wi-Fi. Проверьте пароль и уровень сигнала.',
+    12:'Тип защиты не поддерживается. Выберите сеть WPA2-Personal.'})[code]||'Нет подтверждения. Подключитесь заново и проверьте состояние мешалки.');
    return;
   }
-  feedback('No confirmation. Check the panel before retrying.');
+  feedback('Нет подтверждения. Проверьте состояние мешалки перед повторной попыткой.');
  }catch{
   if(ticket!==session)return;
-  if(scan){showNames([]);feedback('Scan unavailable. Retry or enter a name.')}
-  else{closeBluetooth();feedback('Could not confirm setup. Check the panel and reconnect if needed.')}
+  if(scan){showNames([]);feedback('Поиск недоступен. Повторите попытку или введите название.')}
+  else{closeBluetooth();feedback('Настройка не подтверждена. Проверьте состояние мешалки и повторите попытку.')}
  }finally{
   password.fill(0);plaintext.fill(0);
   if(ticket===session)busyNetwork(false);
@@ -395,5 +398,5 @@ async function networkAction(scan){
 $('scan').onclick=()=>networkAction(true);
 $('join').onclick=()=>networkAction(false);
 
-if(!navigator.bluetooth)$('nearHint').textContent='For Bluetooth setup, open this page in Chrome on Android. Online pairing works here without Bluetooth.';
+if(!navigator.bluetooth)$('nearHint').textContent='Для настройки Bluetooth откройте страницу в Chrome на Android. Здесь можно подключиться через интернет.';
 back();discover();setInterval(discover,4000);

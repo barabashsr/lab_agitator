@@ -151,43 +151,43 @@ func (b *Bridge) command(req Request, now time.Time) (uint32, error) {
 	defer b.mu.Unlock()
 	s := b.state
 	if !b.live(now) || !s.OLED || s.Revision == 0 || req.Boot != s.Boot || req.Revision != s.Revision {
-		return 0, fmt.Errorf("State changed or device unavailable. Check the panel.")
+		return 0, fmt.Errorf("Состояние изменилось или связь потеряна. Проверьте показания.")
 	}
 	if b.pending >= s.Seq || (b.pending > 0 && now.Sub(b.issued) < 5*time.Second && req.Action != "stop") {
-		return 0, fmt.Errorf("Waiting for device confirmation.")
+		return 0, fmt.Errorf("Ждём подтверждения от мешалки.")
 	}
 	rpm, sec := s.RPM, s.Seconds
 	switch req.Action {
 	case "start", "set":
 		if req.RPM == nil || req.Seconds == nil || *req.RPM < -999 || *req.RPM > 999 || *req.Seconds < 0 || *req.Seconds > 359999 {
-			return 0, fmt.Errorf("Check speed and time.")
+			return 0, fmt.Errorf("Проверьте скорость и время.")
 		}
 		rpm, sec = *req.RPM, *req.Seconds
 		if req.Action == "start" && (rpm == 0 || s.State != "stopped") {
-			return 0, fmt.Errorf("Start requires a stopped device and nonzero speed.")
+			return 0, fmt.Errorf("Для пуска остановите мешалку и задайте ненулевую скорость.")
 		}
 	case "load", "save":
 		if req.Slot < 1 || req.Slot > 10 {
-			return 0, fmt.Errorf("Invalid preset.")
+			return 0, fmt.Errorf("Неверный номер программы.")
 		}
 	case "pause":
 		if s.State != "playing" {
-			return 0, fmt.Errorf("No active run.")
+			return 0, fmt.Errorf("Мешалка остановлена.")
 		}
 	case "resume":
 		if s.State != "paused" || rpm == 0 {
-			return 0, fmt.Errorf("Resume requires a paused run and nonzero speed.")
+			return 0, fmt.Errorf("Продолжить работу можно с паузы при ненулевой скорости.")
 		}
 	case "stop":
 	default:
-		return 0, fmt.Errorf("Unknown action.")
+		return 0, fmt.Errorf("Неизвестная команда.")
 	}
 	if req.Action != "save" && req.Action != "load" && req.Slot != 0 {
-		return 0, fmt.Errorf("Unexpected preset.")
+		return 0, fmt.Errorf("Для этой команды программа не нужна.")
 	}
 	msg := fmt.Sprintf("%s %d %d %d %s %d %d %d", s.Boot, s.Seq, s.Revision, s.Uptime, req.Action, rpm, sec, req.Slot)
 	if err := b.publish([]byte(msg)); err != nil {
-		return 0, fmt.Errorf("Delivery unavailable.")
+		return 0, fmt.Errorf("Не удалось отправить команду.")
 	}
 	b.pending = s.Seq
 	b.issued = now
@@ -196,14 +196,14 @@ func (b *Bridge) command(req Request, now time.Time) (uint32, error) {
 }
 func (b *Bridge) api(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" && (r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Agitator-Request") != "panel") {
-		http.Error(w, "Invalid request.", 403)
+		http.Error(w, "Недопустимый запрос.", 403)
 		return
 	}
 	// Do not hold the broker lock while waiting for a client to upload a body.
 	if r.Method == "POST" {
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512))
 		if err != nil {
-			http.Error(w, "Invalid request.", 400)
+			http.Error(w, "Недопустимый запрос.", 400)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(data))

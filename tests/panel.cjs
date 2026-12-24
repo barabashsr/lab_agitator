@@ -77,10 +77,12 @@ let c;try {
  });
  await page.goto(pageAddress);
  await page.waitForSelector('#login');
+ assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+ assert.equal(await page.locator('#near').innerText(),'Через Bluetooth');
  await page.click('#near');
  await page.fill('#code','010024',{timeout:3500});
  await page.click('#pairSubmit');
- await page.waitForFunction(()=>document.querySelector('#error').textContent.includes('incorrect'),null,{timeout:3500});
+ await page.waitForFunction(()=>document.querySelector('#error').textContent.includes('неверный'),null,{timeout:3500});
  assert(await page.locator('#panel').isHidden());
  await page.click('#near');
  await page.fill('#code','010023',{timeout:3500});
@@ -91,7 +93,7 @@ let c;try {
  assert.equal((await page.context().cookies()).filter(c=>c.name==='agitator_session'&&c.secure&&c.httpOnly).length,1);
  await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
  assert((await page.locator('#networks').innerText()).includes('Лаборатория'));
- assert((await page.locator('#networks').innerText()).includes('-42 dBm'));
+ assert((await page.locator('#networks').innerText()).includes('-42 дБм'));
  await page.selectOption('#networks',{index:5});
  await page.fill('#ssid','Hidden');
  await page.click('#scan');
@@ -102,7 +104,7 @@ let c;try {
  assert(await page.locator('#ssid').isHidden());
  await page.fill('#wifiPassword',password);
  await page.click('#join');
- await page.waitForFunction(()=>document.querySelector('#wifiStatus').textContent.includes('Wi-Fi saved'),null,{timeout:3500});
+ await page.waitForFunction(()=>document.querySelector('#wifiStatus').textContent.includes('Сеть Wi-Fi сохранена'),null,{timeout:3500});
  const parts=await page.evaluate(()=>window.parts);
  parts.forEach((v,i)=>{assert(v.length<=20);assert.equal(v[0],i|(i===parts.length-1?128:0))});
  const msg=Buffer.from(parts.flatMap(v=>v.slice(1)));
@@ -149,7 +151,7 @@ let c;try {
  await other.reload();await other.waitForSelector('#panel',{timeout:5000});
  await page.click('#browsers');
  page.once('dialog',d=>d.accept());
- await page.getByText('Remove',{exact:true}).click({timeout:4000});
+ await page.getByText('Отключить',{exact:true}).click({timeout:4000});
  await other.waitForSelector('#login',{timeout:4500});
  await other.close();
  await page.click('#closeDevices');
@@ -160,10 +162,10 @@ let c;try {
  console.log('Online OLED code, independent browser cookies, persistence and revocation passed.');
  async function click(id,confirm){
   const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
-  for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Confirmed'),null,{timeout:6500})
+  for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Команда выполнена'),null,{timeout:6500})
  }
  {
-  await page.fill('#rpm','0.3');await page.fill('#time','00:00:10');
+  await page.fill('#rpm','0,3');await page.fill('#time','00:00:10');
   await click('toggle',true);assert.equal(s.rpm_tenths,3);
   await click('toggle',false);assert.equal(s.state,'paused');
   await click('toggle',true);assert.equal(s.state,'playing');

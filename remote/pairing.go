@@ -153,7 +153,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 	d.DisallowUnknownFields()
 	if d.Decode(v) != nil || d.Decode(&struct{}{}) != io.EOF {
-		http.Error(w, "Invalid request.", 400)
+		http.Error(w, "Недопустимый запрос.", 400)
 		return false
 	}
 	return true
@@ -174,18 +174,18 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if route == "POST /api/challenge" || route == "POST /api/pair" {
 		if paired {
-			http.Error(w, "Already paired. Refresh this page.", 409)
+			http.Error(w, "Браузер уже подключён. Обновите страницу.", 409)
 			return true
 		}
 		if !a.allow(r.Header.Get("X-Real-IP"), now) {
-			http.Error(w, "Too many requests. Wait two minutes.", 429)
+			http.Error(w, "Слишком много попыток. Подождите две минуты.", 429)
 			return true
 		}
 		claim := a.digest(cookie(r, claimName))
 		if route == "POST /api/challenge" {
 			delete(a.claims, claim)
 			if len(a.claims) >= 64 {
-				http.Error(w, "Try again in two minutes.", 429)
+				http.Error(w, "Повторите попытку через две минуты.", 429)
 				return true
 			}
 			token := rand.Text()
@@ -222,11 +222,11 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 			}
 		}
 		if !valid {
-			http.Error(w, "Code incorrect or expired. Request a fresh code on the agitator.", 409)
+			http.Error(w, "Код неверный или устарел. Получите новый код на мешалке.", 409)
 			return true
 		}
 		if len(a.sessions) >= 128 {
-			http.Error(w, "Remove an old browser and retry.", 409)
+			http.Error(w, "Отключите старый браузер и повторите попытку.", 409)
 			return true
 		}
 		token := rand.Text()
@@ -234,7 +234,7 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 		a.sessions[id] = Browser{ID: rand.Text(), Label: browserLabel(r.UserAgent()), Since: now.UTC()}
 		if err := a.save(); err != nil {
 			delete(a.sessions, id)
-			http.Error(w, "Could not save this browser.", 503)
+			http.Error(w, "Не удалось сохранить браузер.", 503)
 			return true
 		}
 		setCookie(w, sessionName, token, sessionLife)
@@ -242,7 +242,7 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if !paired {
-		http.Error(w, "Pair this browser first.", 401)
+		http.Error(w, "Сначала подключите браузер.", 401)
 		return true
 	}
 	switch route {
@@ -265,7 +265,7 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 			delete(a.sessions, k)
 			if err := a.save(); err != nil {
 				a.sessions[k] = s
-				http.Error(w, "Could not remove browser.", 503)
+				http.Error(w, "Не удалось отключить браузер.", 503)
 				return true
 			}
 			if k == me {
@@ -281,7 +281,7 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		data, err := hex.DecodeString(req.Challenge)
 		if err != nil || len(data) != 12 {
-			http.Error(w, "Invalid Wi-Fi challenge.", 400)
+			http.Error(w, "Неверный запрос настройки Wi-Fi.", 400)
 			return true
 		}
 		respond(map[string]string{"key": hex.EncodeToString(a.mac("WIFI", data))})

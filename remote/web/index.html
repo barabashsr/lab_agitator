@@ -1,73 +1,73 @@
 <!doctype html>
-<html lang="en"><head>
+<html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#111a24"><title>Agitator 01 · Lab</title>
+<meta name="theme-color" content="#111a24"><title>Мешалка 01 · Лаборатория</title>
 <link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
 </head><body>
 <main>
-<header><svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><circle cx="21" cy="21" r="4"/><path d="M25 7a15 15 0 0 1 11 15l-5-4M17 35A15 15 0 0 1 6 20l5 4M8 13a15 15 0 0 1 10-6m16 22a15 15 0 0 1-10 6"/></g></svg><h1>Agitator <span>01</span></h1><button id="browsers" class="link" hidden>Browsers</button></header>
+<header><svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><circle cx="21" cy="21" r="4"/><path d="M25 7a15 15 0 0 1 11 15l-5-4M17 35A15 15 0 0 1 6 20l5 4M8 13a15 15 0 0 1 10-6m16 22a15 15 0 0 1-10 6"/></g></svg><h1>Мешалка <span>01</span></h1><button id="browsers" class="link" hidden>Доступ</button></header>
 <section id="login">
-<div class="split"><h2 id="loginTitle">Pair this browser</h2><small id="presence" role="status">Checking…</small></div>
+<div class="split"><h2 id="loginTitle">Подключение</h2><small id="presence" role="status">Проверка…</small></div>
 <div id="choices">
-<p>Enter the six digits shown on Agitator 01 to give this browser remote control.</p>
-<button id="near" class="primary"><svg width="20" height="22" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l12 12-6 4V2l6 4L4 18"/></svg>Pair with Bluetooth</button>
-<p id="nearHint">Nearby · Keep the agitator stopped. Bluetooth is available for five minutes after power-up.</p>
-<button id="away" disabled>Pair online</button>
-<p id="awayHint">Available once the agitator connects to the server.</p>
+<p>Чтобы управлять мешалкой из этого браузера, введите шесть цифр с её экрана.</p>
+<button id="near" class="primary"><svg width="20" height="22" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l12 12-6 4V2l6 4L4 18"/></svg>Через Bluetooth</button>
+<p id="nearHint">Рядом с мешалкой. Остановите её. Bluetooth доступен первые пять минут после включения.</p>
+<button id="away" disabled>Через интернет</button>
+<p id="awayHint">Доступно, когда мешалка подключена к серверу.</p>
 </div>
 <form id="pairForm" hidden>
 <p id="how"></p>
-<label>Code on the OLED<input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="000000" autocomplete="one-time-code" required></label>
-<button class="primary" id="pairSubmit">Pair this browser</button>
-<button type="button" class="link" id="cancelPair">Back</button>
+<label>Код с экрана мешалки<input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="000000" autocomplete="one-time-code" required></label>
+<button class="primary" id="pairSubmit">Подключить браузер</button>
+<button type="button" class="link" id="cancelPair">Назад</button>
 </form>
 <p id="error" role="alert"></p>
 </section>
 <dialog id="devices" aria-labelledby="devicesTitle">
-<div class="split"><h2 id="devicesTitle">Paired browsers</h2><button class="link" id="closeDevices">Close</button></div>
-<p>Each browser can control this agitator for 180 days. Removing access leaves a running program active.</p>
+<div class="split"><h2 id="devicesTitle">Доступ к мешалке</h2><button class="link" id="closeDevices">Закрыть</button></div>
+<p>Браузер получает доступ на 180 дней. Отзыв доступа не останавливает мешалку.</p>
 <div id="deviceList"></div><p id="deviceError" role="alert"></p>
 </dialog>
 <div id="panel" hidden>
-<button id="wifi" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>Set up Wi-Fi<span>Bluetooth</span></button>
+<button id="wifi" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>Настройка Wi-Fi<span>Bluetooth</span></button>
 <section class="instrument">
-<div class="split"><strong id="status">Connecting</strong><small id="age"></small></div>
+<div class="split"><strong id="status">Подключение</strong><small id="age"></small></div>
 <div class="grid readouts">
-<div>Set speed <b id="speed">—</b> RPM</div>
-<div><span id="timerLabel">Timer</span> <b id="timer">—</b> HH : MM : SS</div>
+<div>Скорость <b id="speed">—</b> об/мин</div>
+<div><span id="timerLabel">Таймер</span> <b id="timer">—</b> чч : мм : сс</div>
 </div>
 <progress id="progress" max="1" value="0"></progress>
-<div class="split"><span id="probe">Probe unavailable</span><span id="run">No data</span></div>
+<div class="split"><span id="probe">Нет датчика</span><span id="run">Нет данных</span></div>
 </section>
-<p id="message" role="status">Waiting for the controller</p>
-<div class="grid controls"><button id="toggle" class="primary" disabled>Start</button><button id="stop" disabled>Stop &amp; reset</button></div>
-<section><div class="split"><h2>Run settings</h2><button class="link" id="revert">Reset edits</button></div>
+<p id="message" role="status">Ожидание связи с мешалкой</p>
+<div class="grid controls"><button id="toggle" class="primary" disabled>Пуск</button><button id="stop" disabled>Стоп и сброс</button></div>
+<section><div class="split"><h2>Параметры</h2><button class="link" id="revert">Отменить правки</button></div>
 <div class="grid">
-<label>Signed RPM<input type="number" step="0.1" min="-99.9" max="99.9" id="rpm" required></label>
-<label>Time · hh:mm:ss<input id="time" type="text" maxlength="8" placeholder="00:00:00" required></label>
+<label>Скорость, об/мин<input type="text" maxlength="6" autocomplete="off" spellcheck="false" id="rpm" required></label>
+<label>Время · чч:мм:сс<input id="time" type="text" maxlength="8" placeholder="00:00:00" required></label>
 </div>
-<p>Negative RPM reverses direction. Zero time runs continuously. Changing the timer resets its progress.</p>
-<button id="set" disabled>Apply settings</button></section>
+<p>Минус меняет направление. При 00:00:00 мешалка работает без таймера. Изменение времени запускает отсчёт заново.</p>
+<button id="set" disabled>Применить</button></section>
 <section>
-<h2>Presets</h2>
-<label><select aria-label="Preset" id="slots"></select></label>
-<div class="grid"><button id="load" disabled>Load</button><button id="save" disabled>Save current</button></div>
+<h2>Программы</h2>
+<label><select aria-label="Программа" id="slots"></select></label>
+<div class="grid"><button id="load" disabled>Загрузить</button><button id="save" disabled>Сохранить</button></div>
 </section>
-<footer>RPM is a setpoint. Motion and motor power are unverified. A lost connection leaves the run going. Use the local power cutoff in an emergency.</footer>
+<footer>Показана заданная скорость. Контроллер не проверяет вращение и питание двигателя. При потере связи работа продолжится. В аварийной ситуации отключите питание двигателя на месте.</footer>
 </div>
 <dialog id="setup" aria-labelledby="setupTitle">
-<div class="split"><h2 id="setupTitle">Set up Wi-Fi</h2><button id="closeSetup" class="link">Close</button></div>
-<p>Keep the agitator stopped and your phone nearby. Bluetooth is available for five minutes after power-up or reset.</p>
-<button id="find" class="primary">Find Agitator 01</button>
+<div class="split"><h2 id="setupTitle">Настройка Wi-Fi</h2><button id="closeSetup" class="link">Закрыть</button></div>
+<p>Остановите мешалку и держите телефон рядом. Bluetooth доступен пять минут после включения или перезагрузки.</p>
+<button id="find" class="primary">Найти Agitator 01</button>
 <p id="wifiStatus" role="status"></p>
 <div id="wifiFields" hidden>
-<div class="split"><label for="networks">Network · 2.4 GHz</label><button class="link" id="scan">Scan again</button></div>
+<div class="split"><label for="networks">Сеть · 2,4 ГГц</label><button class="link" id="scan">Обновить список</button></div>
 <select id="networks"></select>
-<label id="manualName" hidden>Network name<input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32"></label>
-<label>Wi-Fi password<input id="wifiPassword" type="password" autocomplete="new-password" maxlength="63"></label>
-<p>Sent directly to the board over Bluetooth. The previous network is kept if this one fails.</p>
-<button id="join" class="primary">Connect to Wi-Fi</button>
+<label id="manualName" hidden>Название сети<input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32"></label>
+<label>Пароль Wi-Fi<input id="wifiPassword" type="password" autocomplete="new-password" maxlength="63"></label>
+<p>Телефон передаст данные на плату по Bluetooth. Если подключение не удастся, прежняя сеть сохранится.</p>
+<button id="join" class="primary">Подключить к Wi-Fi</button>
 </div>
 </dialog>
-<dialog id="check"><form method="dialog"><h2 id="question"></h2><p id="details"></p><div class="grid"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary" id="confirm">Confirm</button></div></form></dialog>
+<dialog id="check"><form method="dialog"><h2 id="question"></h2><p id="details"></p><div class="grid"><button value="cancel" autofocus>Отмена</button><button value="yes" class="primary" id="confirm">Подтвердить</button></div></form></dialog>
 </main></body></html>

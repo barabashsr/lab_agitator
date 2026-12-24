@@ -26,3 +26,8 @@
 #manualName[hidden]{display:none}
 #networks{font-family:inherit;text-overflow:ellipsis}
 #setup{width:420px}
+#login .split,#setup .split,#panel .split,#devices .split{flex-wrap:wrap;row-gap:4px}
+#near svg{flex-shrink:0}
+#run,#age{font-size:12px}
+#status{letter-spacing:.04em}
+@media(max-width:375px){section,dialog{padding:14px}.controls button,#save,#load{font-size:14px;padding:10px 6px}#wifi span{display:none}.readouts b{font-size:6.25vw}.grid{gap:8px}}
