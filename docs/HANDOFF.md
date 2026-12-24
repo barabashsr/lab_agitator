@@ -6,11 +6,19 @@
 
 **Remote control** — [Panel](https://frigate.polzaoil.ru:5443/agitator/) · [BLE pairing, access and deployment](remote.md). The server runs the independent `lab-agitator` container on vidsrv. Its MQTT broker and HTTP service are loopback-only behind the existing HTTPS proxy. The controller uses the USB-installed WSS profile. This profile permits full remote operation with no local arming. Network loss leaves runs active. The larger lab project is on hold pending a decision on Polza SCADA.
 
-**Access** — Refresh the Russian panel. Enter the three OLED digits in a new browser. For [Bluetooth setup](remote.md#pair-an-android-phone) select Agitator 01 at any time. On a paired phone use **Управление по Bluetooth** for direct control, or **Настройка Wi-Fi** for network scanning and setup. For [online pairing](remote.md#pair-online) highlight PRESETS while stopped and hold the knob for two seconds. Each paired browser has full control and can revoke others. No admin account is needed.
+**Panel update** — `lab-agitator:14961f4d0fe9` is live on vidsrv. Refresh to get [one-tap controls, the speed slider and time rollers](remote.md#operation). [Android installation](remote.md#install-on-android) now uses the Мешалка identity at `/agitator/`. The installed Frigate app may still suppress the install prompt on Android. Physical phone installation remains unverified.
 
-**Power check** — The first boot after this flash restarted repeatedly near BLE startup. USB captured a [brownout reset](https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32c3/api-guides/fatal-errors.html#brownout). The board subsequently stayed stopped with restored settings. Keep VMOT off until the USB supply and connections have been checked for reliable starts and operation with the radios active. Brownout protection remains enabled.
+**Access** — Refresh the Russian panel. Enter the three OLED digits in a new browser. For [Bluetooth setup](remote.md#pair-an-android-phone) select Agitator 01 at any time. On a paired phone use **Bluetooth** for direct control, or **Настройка Wi-Fi** for network scanning and setup. For [online pairing](remote.md#pair-online) highlight PRESETS while stopped and hold the knob for two seconds. Each paired browser has full control and can revoke others. No admin account is needed.
+
+**Power check** — The first boot after this flash restarted repeatedly near BLE startup. USB captured a [brownout reset](https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32c3/api-guides/fatal-errors.html#brownout). The operator later switched to external power. The device came back online over Wi-Fi with USB disconnected. Verify reliable starts and operation with the radios active and VMOT off before relying on that supply. Brownout protection remains enabled.
 
 The user reported that the motor worked on `c6ba4a5`. The presets and encoder updates were tested over USB with VMOT off.
+
+## Latest panel verification
+
+- USB last reported PLAY at −21.9 RPM with 5:24 left before disconnection. After the power change the operator confirmed a stop. The panel was deployed after that confirmation. No test command was sent to the physical agitator and no new firmware was flashed.
+- MQTT telemetry returned after the panel restart. The server retained one paired browser entry. Frigate and Nginx kept their container IDs and Frigate stayed healthy. Live assets matched the build, anonymous state returned HTTP 401 and Chromium found no installation errors in a clean profile. Its worker was scoped to `/agitator/` and showed the connection warning on offline navigation.
+- Go tests and vet passed. Chromium exercised all seven commands over a local MQTT broker with a simulated device and a simulated Bluetooth link without internet after authorization. Touch and mouse gestures adjusted duration without sending a command. The speed and timer controls were inspected at 320 and 390 CSS pixels.
 
 ## USB bench results
 

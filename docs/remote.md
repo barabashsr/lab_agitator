@@ -4,6 +4,16 @@ Open [the Russian control panel](https://frigate.polzaoil.ru:5443/agitator/) on 
 
 **Every paired browser can start motion.** Give codes only to trusted operators. There is no guard sensor, motor power feedback or shaft encoder. The panel reports commanded speed. A4988 EN is grounded, so a stopped motor may still have winding current. Keep the rotating area guarded and use a local power cutoff. Only test with VMOT off during setup.
 
+## Install on Android
+
+1. Paste `https://frigate.polzaoil.ru:5443/agitator/` into a normal Chrome tab. Refresh the page if it was already open. Use the same Chrome profile as your paired phone.
+2. Tap **Установить «Мешалка»** if available. Otherwise open Chrome's three-dot menu and look for the home screen or installation options. Check that the name is **Мешалка 01** or **Мешалка** before installing. [Android installation help](https://support.google.com/chrome/answer/9658361?hl=en&co=GENIE.Platform%3DAndroid)
+3. If Chrome only offers Frigate, use **Create shortcut** for this exact address and name it **Мешалка**. The shortcut may open in a Chrome tab. [Chrome shortcut instructions](https://support.google.com/chrome/answer/15085120?hl=en&co=GENIE.Platform%3DAndroid)
+
+The panel has its own [manifest ID](https://developer.chrome.com/docs/capabilities/pwa-manifest-id), launch URL, icons and worker scoped to `/agitator/`. Frigate's scope starts at `/`. Chrome may hide the inner app's install prompt or open links in Frigate when Frigate was installed first. A separate HTTPS origin, for example another port on this host, would eliminate this overlap. [Google's guidance on multiple web apps](https://web.dev/articles/building-multiple-pwas-on-the-same-domain)
+
+Both apps share an origin. Only grant access to users you trust. Opening the panel still requires a network connection. Its worker shows a connection warning if the page cannot load and never stores or replays commands.
+
 ## Pair an Android phone
 
 The SuperMini tries the last verified Wi-Fi network immediately. Bluetooth remains available at all times, even after a failed Wi-Fi attempt. Only one phone can hold the Bluetooth connection at a time. Multiple paired browsers can use the online panel simultaneously.
@@ -14,7 +24,7 @@ The SuperMini tries the last verified Wi-Fi network immediately. Bluetooth remai
 
 ## Control over Bluetooth
 
-On a paired phone, choose **Управление по Bluetooth** and select **Agitator 01**. From the Wi-Fi setup dialog, choose **Управлять без Wi-Fi** to reuse its connection. Confirm the label **Bluetooth** and a current time beside the operating state. All seven operations are available. The OLED Wi-Fi symbol can still show × while Bluetooth works.
+On a paired phone, choose **Bluetooth** and select **Agitator 01**. From the Wi-Fi setup dialog, choose **Управлять без Wi-Fi** to reuse its connection. Confirm the label **Bluetooth** and a current time beside the operating state. All seven operations are available. The OLED Wi-Fi symbol can still show × while Bluetooth works.
 
 The browser needs the server to authorize a new Bluetooth link. Once authorized, readings and commands go directly over the encrypted local connection. The tab can continue working without internet until Bluetooth disconnects. A page refresh, lost Bluetooth link or board restart requires another connection. **Отключить Bluetooth** switches back to server readings. Commands never automatically retry over the other channel. A dropped connection does not stop motion.
 
@@ -43,10 +53,13 @@ An existing Bluetooth connection checks access every 20 seconds when the server 
 
 ## Operation
 
-- **Пуск** applies the displayed signed speed and duration and requires confirmation. RPM runs from −99.9 to +99.9. Starting and resuming require a nonzero speed. Time is HH:MM:SS up to 99:59:59. Zero duration is continuous.
+- **Пуск**, **Пауза**, **Продолжить**, **Стоп и сброс** and **Применить** send commands with one tap over either connection. **Пуск** starts with the speed and duration in the editor. Starting and resuming require a nonzero speed.
+- The slider covers −99.9 to +99.9 RPM. Use **−** and **+** for 0.1 RPM steps, **Реверс** to change the sign or **Обнулить** for zero. You can also type a value.
+- Swipe each timer column vertically, tap a neighbouring number or type two digits. Hours wrap at 99, minutes and seconds at 59, independently. The shortcuts add one minute, five minutes or one hour, up to 99:59:59. **∞** sets 00:00:00 for continuous operation.
+- Adjusting these controls only edits the form. Tap **Применить** or **Пуск** to send the edited values.
 - **Пауза** freezes the run. **Продолжить** uses the actual device setting. **Стоп и сброс** stops pulses and restores the full interval. A local press, timeout, watchdog or loss of the OLED still takes precedence.
 - **Применить** changes the current values, including while running. Speed zero leaves the timer advancing in PLAY. The speed field accepts a decimal comma or point. Changing duration restarts interval progress. **Отменить правки** restores the latest device values in the form.
-- **Загрузить** stops any current run and restores the chosen slot. **Сохранить** stores the device settings in P1–P10, replacing that slot. Apply edited values first.
+- **Загрузить** stops any current run and restores the chosen slot. **Сохранить** stores the device settings in P1–P10, replacing that slot. Apply edited values first. Both operations still ask for confirmation.
 - Check for controller confirmation. A timeout is indeterminate. Inspect the panel before retrying. While the local operator is editing or using a menu, finish that action before sending a new configuration or start.
 - **If contact is lost, the ESP32 continues independently.** A timed run stops at expiry. Continuous mode can continue indefinitely. Without live readings, controls lock and any displayed values are historical. Reconnection never starts a run by itself.
 
