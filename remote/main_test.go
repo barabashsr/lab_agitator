@@ -81,13 +81,25 @@ func TestPanel(t *testing.T) {
 		return w.Code
 	}
 	body := `{"action":"start","rpm":-3,"seconds":10,"revision":9,"boot":"0123456789abcdef"}`
-	if call("bad", body) != 401 || call(key, strings.Replace(body, "-3", "1000", 1)) != 409 || call(key, strings.Replace(body, "-3", "0", 1)) != 409 || call(key, strings.Replace(body, "9,", "8,", 1)) != 409 || sent != "" {
+	if call("bad", body) != 401 || call(key, strings.Replace(body, "-3", "1501", 1)) != 409 || call(key, strings.Replace(body, "-3", "0", 1)) != 409 || call(key, strings.Replace(body, "9,", "8,", 1)) != 409 || sent != "" {
 		t.Fatal("unsafe request accepted")
 	}
 	if call(key, body) != 202 || sent != "0123456789abcdef 17 9 8000 start -3 10 0" || call(key, body) != 409 {
 		t.Fatal("unexpected command or duplicate")
 	}
 	b.pending = 0
+	for _, rpm := range []string{"-1500", "1500"} {
+		if call(key, strings.Replace(body, "-3", rpm, 1)) != 202 {
+			t.Fatal("valid speed rejected", rpm)
+		}
+		b.pending = 0
+	}
+	b.state.State = "slowing"
+	if call(key, strings.Replace(body, "start", "set", 1)) != 409 || call(key, strings.Replace(body, "start", "stop", 1)) != 202 {
+		t.Fatal("only stop is available during braking")
+	}
+	b.pending = 0
+	b.state.State = "stopped"
 	b.seen = now.Add(-6 * time.Second)
 	if call(key, body) != 409 {
 		t.Fatal("stale command accepted")

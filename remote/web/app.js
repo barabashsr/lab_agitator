@@ -160,16 +160,19 @@ $('closeDevices').onclick=()=>$('devices').close();
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const pad=n=>String(n).padStart(2,'0');
 const wheels=[...document.querySelectorAll('.roller')];
+const speedLimit=1500;
 function readSpeed(){
  const raw=$('rpm').value.trim().replace(',','.').replace('−','-');
- return /^[+-]?\d{1,2}(?:\.\d)?$/.test(raw)?Math.round(Number(raw)*10):null;
+ if(!/^[+-]?\d{1,3}(?:\.\d)?$/.test(raw))return null;
+ const n=Math.round(Number(raw)*10);
+ return Math.abs(n)<=speedLimit?n:null;
 }
 const slider=$('speedRange');
 const scaleLabels=document.querySelectorAll('.scale span');
 function setScale(fine,center,anchor=25){
  // Fifty 0.1 RPM steps keep a single nudge visible on a phone.
- const min=fine?clamp(center-anchor,-999,949):-999;
- const max=fine?min+50:999;
+ const min=fine?clamp(center-anchor,-speedLimit,speedLimit-50):-speedLimit;
+ const max=fine?min+50:speedLimit;
  slider.min=min;slider.max=max;
  $('fineScale').setAttribute('aria-pressed',String(fine));
  $('fullScale').setAttribute('aria-pressed',String(!fine));
@@ -184,11 +187,11 @@ function displaySpeed(n){
  const percent=v=>clamp(100*(v-slider.min)/(slider.max-slider.min),0,100);
  slider.style.setProperty('--from',percent(Math.min(n,0))+'%');
  slider.style.setProperty('--to',percent(Math.max(n,0))+'%');
- $('less').disabled=n<=-999;
- $('more').disabled=n>=999;
+ $('less').disabled=n<=-speedLimit;
+ $('more').disabled=n>=speedLimit;
 }
 function writeSpeed(n){
- n=clamp(n,-999,999);
+ n=clamp(n,-speedLimit,speedLimit);
  $('rpm').value=(n/10).toFixed(1).replace('.',',');
  displaySpeed(n);
 }
@@ -196,7 +199,7 @@ function editSpeed(n){writeSpeed(n);commitEdit()}
 function nudge(delta){
  const n=readSpeed()??+slider.value;
  // Keep the thumb near its previous position as the scale zooms in.
- if(+slider.max-slider.min>50)setScale(true,n,Math.round((n+999)*50/1998));
+ if(+slider.max-slider.min>50)setScale(true,n,Math.round((n+speedLimit)*25/speedLimit));
  if(n+delta<+slider.min||n+delta>+slider.max)setScale(true,n);
  editSpeed(n+delta);
 }
@@ -346,15 +349,16 @@ function flushEdit(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)reset()});
 function buttons(){
- const blocked=!online||!!waiting;
+ const slowing=current?.state==='slowing';
+ const blocked=!online||!!waiting||slowing;
  $('toggle').disabled=blocked;
- $('editor').disabled=!online||!!(waiting&&waiting.action!=='set');
- $('sync').textContent=!online?'Нет связи':dirty?'Изменение…':waiting?.action==='set'?'Отправка…':'Применяются сразу';
+ $('editor').disabled=!online||slowing||!!(waiting&&waiting.action!=='set');
+ $('sync').textContent=!online?'Нет связи':slowing?'Торможение':dirty?'Изменение…':waiting?.action==='set'?'Отправка…':'Применяются сразу';
  $('sync').dataset.pending=dirty||waiting?.action==='set'?'yes':'no';
  $('stop').disabled=!online||current?.state==='stopped';
  $('wifi').disabled=online&&current?.state!=='stopped';
  if(!current){$('load').disabled=$('save').disabled=true;return}
- $('toggle').textContent=({playing:'Пауза',paused:'Продолжить',stopped:'Пуск'})[current.state];
+ $('toggle').textContent=({playing:'Пауза',paused:'Продолжить',stopped:'Пуск',slowing:'Торможение…'})[current.state];
  $('load').disabled=blocked||dirty||!current.slots?.[$('slots').selectedIndex];
  $('save').disabled=blocked||dirty||!current.nvs_ok;
 }
@@ -362,7 +366,8 @@ $('slots').onchange=buttons;
 function draw(data){
  const s=data.sample;
  online=!!(s&&data.live&&s.oled_ok&&s.revision);
- $('status').textContent=online?({playing:'Работает',paused:'Пауза',stopped:'Остановлена'})[s.state]:(data.live?'Нет экрана':'Нет связи');
+ $('status').textContent=online?({playing:'Работает',paused:'Пауза',stopped:'Остановлена',slowing:'Торможение'})[s.state]:(data.live?'Нет экрана':'Нет связи');
+ $('status').dataset.slowing=online&&s.state==='slowing'?'yes':'no';
  $('status').dataset.live=online?'yes':'no';
  $('age').textContent=s?(link?'Bluetooth · ':'Сервер · ')+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
  $('radio').hidden=!!link||s?.hb!==1;
@@ -385,7 +390,10 @@ function draw(data){
    notify('Параметры изменились на мешалке. Правки отменены.');
   }
   current=s;
-  $('speed').textContent=rpmString(s.rpm_tenths);
+  const driving=Number.isInteger(s.drive_tenths)&&['playing','slowing'].includes(s.state);
+  $('speedLabel').textContent=driving?'Привод': 'Задано';
+  $('speed').textContent=rpmString(driving?s.drive_tenths:s.rpm_tenths);
+  if(s.state==='slowing')discardEdit();
   $('timerLabel').textContent=!s.duration_s?'Прошло':s.state==='stopped'?'Длительность':'Осталось';
   $('timer').textContent=timeString(s.duration_s?s.duration_s-Math.floor(s.interval_elapsed_ms/1000):Math.floor(s.active_ms/1000));
   $('progress').value=s.duration_s?s.interval_elapsed_ms/(1000*s.duration_s):0;
@@ -448,7 +456,7 @@ function prepare(action){
  if(action==='start'||action==='set'){
   body.rpm=readSpeed();
   body.seconds=readTime();
-  if(body.rpm===null||body.seconds===null)return notify('Задайте скорость от −99,9 до 99,9 об/мин и время до 99:59:59.');
+  if(body.rpm===null||body.seconds===null)return notify('Задайте скорость от −150,0 до 150,0 об/мин и время до 99:59:59.');
   if(action==='start'&&!body.rpm)return notify('Для пуска задайте ненулевую скорость.');
  }
  if(action!=='load'&&action!=='save')return send(body);
@@ -513,11 +521,11 @@ async function readDirect(connection){
  const data=new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
  const additionalData=new Uint8Array([...utf8.encode('STA1'),...nonce]);
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData},connection.key,data.slice(12));
- const [seq,revision,uptime_ms,ack,result,index,rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,temp,oled,nvs,slots]=JSON.parse(new TextDecoder().decode(plain));
+ const [seq,revision,uptime_ms,ack,result,index,rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,temp,oled,nvs,slots,drive_tenths]=JSON.parse(new TextDecoder().decode(plain));
  if(performance.now()-started>2500||seq<=connection.seq)throw Error('Показания устарели.');
  connection.seq=seq;connection.last=performance.now();
  return {live:true,received:Date.now(),sample:{boot:connection.boot,seq,revision,uptime_ms,ack,result,
-  state:['stopped','playing','paused'][index],rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,
+  state:['stopped','playing','paused','slowing'][index],rpm_tenths,drive_tenths,duration_s,interval_elapsed_ms,active_ms,run,
   temp_c:temp===-1000?null:temp/10,oled_ok:!!oled,nvs_ok:!!nvs,slots,presets:slots.filter(Boolean).length}};
 }
 async function writeDirect(connection,body,sample){
@@ -752,8 +760,11 @@ if(!navigator.bluetooth)$('nearHint').textContent='Для настройки Blu
 back();discover();setInterval(discover,4000);
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{});
+const legacyHost=location.hostname==='frigate.polzaoil.ru';
+$('labInstall').hidden=!legacyHost;
 window.addEventListener('beforeinstallprompt',event=>{
  event.preventDefault();
+ if(legacyHost)return;
  $('install').hidden=false;
  $('install').onclick=async()=>{
   $('install').hidden=true;

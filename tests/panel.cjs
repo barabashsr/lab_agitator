@@ -49,7 +49,7 @@ let c;try {
  let localSequence=0;
  await page.exposeFunction('bleSnapshot',request=>{
   const snapshot=[++localSequence,s.revision,localSequence*1000,s.ack,s.result||'none',
-   ['stopped','playing','paused'].indexOf(s.state),s.rpm_tenths,s.duration_s,0,0,0,-1000,1,1,s.slots];
+   ['stopped','playing','paused','slowing'].indexOf(s.state),s.rpm_tenths,s.duration_s,0,0,0,-1000,1,1,s.slots,s.drive_tenths];
   const iv=crypto.randomBytes(12);
   const enc=crypto.createCipheriv('aes-256-gcm',localKey,iv);
   enc.setAAD(Buffer.concat([Buffer.from('STA1'),Buffer.from(request)]));
@@ -233,7 +233,7 @@ let c;try {
   assert.equal(await page.getAttribute('#fineScale','aria-pressed'),'true');
   await page.click('#more');assert(await thumb()-lowerX>3);
   await settled();assert.equal(s.rpm_tenths,3);assert.equal(messages,1);
-  await page.click('#fullScale');assert.equal(await page.getAttribute('#speedRange','max'),'999');
+  await page.click('#fullScale');assert.equal(await page.getAttribute('#speedRange','max'),'1500');
   await page.waitForTimeout(300);assert.equal(messages,1);
   const bar=await page.locator('#speedRange').boundingBox();
   await page.mouse.move(bar.x+bar.width/2,bar.y+bar.height/2);
@@ -296,6 +296,27 @@ let c;try {
   const beforeInvalid=messages;
   await page.fill('#seconds','78');await page.press('#seconds','Enter');await page.waitForTimeout(300);
   assert.equal(messages,beforeInvalid);assert.equal(await field.inputValue(),'40');
+  await page.fill('#rpm','150,1');await page.press('#rpm','Enter');await page.waitForTimeout(300);
+  assert.equal(messages,beforeInvalid);assert.equal(s.rpm_tenths,5);
+  await page.fill('#rpm','150,0');await page.press('#rpm','Enter');await settled();
+  assert.equal(s.rpm_tenths,1500);assert(await page.isDisabled('#more'));
+  await page.click('#less');await settled();assert.equal(s.rpm_tenths,1499);
+  await page.click('#more');await settled();assert.equal(s.rpm_tenths,1500);
+  await page.click('#reverse');await settled();assert.equal(s.rpm_tenths,-1500);
+  assert(await page.isDisabled('#less'));
+  assert.equal(await page.inputValue('#rpm'),'-150,0');
+  assert(await page.locator('#rpm').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  assert.equal(await page.inputValue('#speedRange'),'-1500');
+  s.state='slowing';s.drive_tenths=-742;s.revision++;
+  if(c.connected)sample();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent==='Торможение',null,{timeout:4500});
+  assert.equal(await page.innerText('#speed'),'-74,2');
+  assert(await page.isDisabled('#toggle') && await page.isDisabled('#rpm') && !await page.isDisabled('#stop'));
+  s.state='stopped';s.drive_tenths=0;s.revision++;
+  if(c.connected)sample();
+  await settled();
+  assert.equal(await page.innerText('#speed'),'-150,0');
+  await page.fill('#rpm','0,5');await page.press('#rpm','Enter');await settled();
  }
  await exercise();
  clearInterval(interval);await c.endAsync();

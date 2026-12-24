@@ -54,7 +54,9 @@
 .rpmRow{margin-top:12px}
 .stepper{display:flex;align-items:center;min-width:0;gap:4px}
 .stepper button{width:44px;min-height:44px;padding:0;font:500 24px/1 system-ui}
-.stepper input{width:88px;margin:0;text-align:center;padding:6px;color:#6ce4cc;font-size:21px;font-weight:600;min-height:44px}
+.stepper input{width:98px;margin:0;text-align:center;padding:5px;color:#6ce4cc;font-size:21px;font-weight:600;min-height:44px}
+#rampNote{display:block;font-size:12px;line-height:1.45;margin:8px 0 0}
+#status[data-slowing=yes]{color:#ffcf80}
 .zoom{display:flex;gap:3px;background:#101b27;padding:3px;border-radius:11px;margin-top:12px}
 .zoom button{font-size:14px;min-height:34px;padding:4px;background:transparent;color:#a6bacd;border:0;border-radius:8px}
 .zoom button[aria-pressed=true]{color:#6ce4cc;background:#233c49}
@@ -83,11 +85,13 @@
 .shortcuts button:last-child{font-size:23px;line-height:1}
 #timeNote{font-size:12px;margin:10px 0 0}
 #install{width:100%;margin-top:15px}
+#labInstall{font-size:13px;text-align:center;line-height:1.55}
+#labInstall a{color:#6ce4cc;font-weight:600}
 @media(max-width:375px){
  main{padding:14px 12px 30px}
  .connections button{font-size:13px;gap:5px}
  .settings,.instrument{padding:13px}
- .stepper input{width:74px;font-size:19px}
+ .stepper input{width:84px;font-size:18px}
  .stepper button{width:38px}
  .rpmRow{gap:5px}
  .shortcuts button{font-size:13px}

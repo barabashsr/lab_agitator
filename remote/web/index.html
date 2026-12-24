@@ -41,7 +41,7 @@
 <section class="instrument">
 <div class="split"><strong id="status">Подключение</strong><small id="age"></small></div>
 <div class="grid readouts">
-<div>Скорость <b id="speed">—</b> об/мин</div>
+<div><span id="speedLabel">Скорость</span> <b id="speed">—</b> об/мин</div>
 <div><span id="timerLabel">Таймер</span> <b id="timer">—</b> чч : мм : сс</div>
 </div>
 <progress id="progress" max="1" value="0"></progress>
@@ -65,12 +65,13 @@
 <button id="fullScale" type="button" aria-pressed="true">Вся шкала</button>
 <button id="fineScale" type="button" aria-pressed="false">Точно · 0,1</button>
 </div>
-<input type="range" id="speedRange" aria-label="Скорость и направление" min="-999" max="999" step="1" value="0">
-<div class="scale" aria-hidden="true"><span>−99,9</span><span>0</span><span>+99,9</span></div>
+<input type="range" id="speedRange" aria-label="Скорость и направление" min="-1500" max="1500" step="1" value="0">
+<div class="scale" aria-hidden="true"><span>−150,0</span><span>0</span><span>+150,0</span></div>
 <div class="grid speedActions">
 <button type="button" id="reverse">⇄ Реверс</button>
 <button type="button" id="zeroSpeed">Обнулить</button>
 </div>
+<small id="rampNote">Разгон и торможение до 7,5 с. Таймер учитывает торможение.</small>
 <div class="split timerRow"><h3>Таймер</h3><span id="duration" aria-live="polite">Без таймера</span></div>
 <div class="rollers" role="group" aria-label="Длительность">
 <div class="roller" data-max="99">
@@ -130,4 +131,5 @@
 </dialog>
 <dialog id="check"><form method="dialog"><h2 id="question"></h2><p id="details"></p><div class="grid"><button value="cancel" autofocus>Отмена</button><button value="yes" class="primary" id="confirm">Подтвердить</button></div></form></dialog>
 <button type="button" class="link" id="install" hidden>Установить «Мешалка»</button>
+<p id="labInstall" hidden><a href="https://lab.polzaoil.ru:5443/agitator/" rel="noopener noreferrer" target="_blank">Установить «Мешалку» отдельно от Frigate ↗</a><br>Откройте в Chrome и подключите браузер по коду с экрана мешалки.</p>
 </main></body></html>

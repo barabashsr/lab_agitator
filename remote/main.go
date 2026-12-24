@@ -135,7 +135,7 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 	}
 	var s Snapshot
 	if json.Unmarshal(p.Payload, &s) != nil || s.V != 1 || s.Device != device || !bootID.MatchString(s.Boot) ||
-		s.Seq == 0 || s.Uptime < 0 || (s.State != "playing" && s.State != "paused" && s.State != "stopped") ||
+		s.Seq == 0 || s.Uptime < 0 || (s.State != "playing" && s.State != "paused" && s.State != "stopped" && s.State != "slowing") ||
 		(s.Boot == b.state.Boot && s.Seq <= b.state.Seq) {
 		return
 	}
@@ -197,9 +197,12 @@ func (b *Bridge) command(req Request, now time.Time) (uint32, error) {
 		return 0, fmt.Errorf("Ждём подтверждения от мешалки.")
 	}
 	rpm, sec := s.RPM, s.Seconds
+	if s.State == "slowing" && req.Action != "stop" {
+		return 0, fmt.Errorf("Дождитесь окончания торможения.")
+	}
 	switch req.Action {
 	case "start", "set":
-		if req.RPM == nil || req.Seconds == nil || *req.RPM < -999 || *req.RPM > 999 || *req.Seconds < 0 || *req.Seconds > 359999 {
+		if req.RPM == nil || req.Seconds == nil || *req.RPM < -1500 || *req.RPM > 1500 || *req.Seconds < 0 || *req.Seconds > 359999 {
 			return 0, fmt.Errorf("Проверьте скорость и время.")
 		}
 		rpm, sec = *req.RPM, *req.Seconds
