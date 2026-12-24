@@ -13,7 +13,97 @@ static_assert(!cfg::switchedEnable && cfg::encA==5 && cfg::encB==6 &&
               cfg::push==7 && cfg::start==10 && cfg::oneWire==20);
 #endif
 
+static void tapRun(Controller &c) {
+    c.runButton(Button::Down);
+    c.runButton(Button::Click);
+}
+
+static void testRunButton() {
+    Controller c;
+    c.value={5,630};
+    Button button;
+    auto input=[&](bool down,int64_t ms) { c.runButton(button.update(down,ms)); };
+    input(false,0); input(false,20);
+    input(true,100); input(true,120);
+    assert(c.state==Stopped && !c.target());
+    input(false,200); input(false,220);
+    assert(c.state==Playing && c.target()==5);
+    c.advance(26624);
+    input(true,26824); input(true,26844);
+    assert(c.state==Paused && !c.target() && c.left()==604);
+    input(false,27000); input(false,27020);
+    c.advance(12000);
+    assert(c.state==Paused && c.elapsed==26624 && c.runtime==26624);
+    tapRun(c);
+    assert(c.state==Playing && c.target()==5 && c.elapsed==26624);
+    assert(!c.advance(603375) && c.advance(1));
+    assert(c.state==Stopped && c.left()==630);
+
+    // From a menu, pause right away and allow a long press to finish the run.
+    tapRun(c); c.advance(1200); c.field=Presets; c.press();
+    input(true,40000); input(true,40020);
+    assert(c.state==Paused && c.menu==Home && c.elapsed==1200);
+    input(true,42019); assert(c.state==Paused);
+    input(true,42020); assert(c.state==Stopped && c.left()==630);
+    input(false,42200); input(false,42220);
+    assert(c.state==Stopped && !c.target() && !c.elapsed && !c.runtime);
+
+    // Holding from stopped or paused never produces a momentary start.
+    for(auto state:{Stopped,Paused}) {
+        c.state=state;
+        c.runButton(Button::Down); assert(!c.target());
+        c.runButton(Button::Hold); c.runButton(Button::Click);
+        assert(c.state==Stopped && !c.target());
+    }
+    c.field=Presets; c.press(); tapRun(c);
+    assert(c.menu==Slots && c.state==Stopped);
+    c.home(); c.field=Time; c.press(); c.draft=0;
+    tapRun(c); c.advance(4250); tapRun(c); c.advance(7000);
+    assert(c.state==Paused && c.runtime==4250 && !c.value.seconds);
+    c.setSpeed(0); tapRun(c); assert(c.state==Paused && !c.target());
+    c.setSpeed(-10); tapRun(c); assert(c.target()==-10 && c.runtime==4250);
+    c.field=Time; c.press(); c.turn(1,60000);
+    tapRun(c); assert(!c.edit && c.state==Paused && !c.value.seconds);
+    c.runButton(Button::Down); c.stop(); c.runButton(Button::Click);
+    assert(c.state==Stopped && !c.target());
+}
+
+static void testZeroSpeed() {
+    Controller c;
+    c.value={1,10};
+    tapRun(c);
+    c.advance(1234);
+    c.press();
+    c.turn(-1,1500);
+    assert(c.state==Playing && !c.target() && c.edit);
+    c.advance(2000);
+    assert(c.left()==7 && c.elapsed==3234 && c.runtime==3234);
+    c.turn(-1,3500);
+    assert(c.state==Playing && c.target()==-1 && c.elapsed==3234);
+    c.turn(1,3700);
+    tapRun(c);
+    c.advance(2000);
+    assert(c.state==Paused && !c.target() && c.elapsed==3234);
+    c.press(); c.turn(1,6100);
+    assert(c.state==Paused && c.value.speed==1 && !c.target());
+    tapRun(c);
+    assert(c.target()==1);
+    c.reset();
+    assert(c.state==Playing && !c.target());
+    assert(!c.advance(6765) && c.advance(1));
+    c.setSpeed(5);
+    assert(c.state==Stopped && !c.target() && c.left()==10);
+
+    c.value.seconds=0;
+    tapRun(c); c.reset(); c.advance(5000);
+    assert(c.state==Playing && !c.target() && c.runtime==5000);
+    c.setSpeed(-5);
+    assert(c.target()==-5 && c.runtime==5000);
+}
+
 int main() {
+    testRunButton();
+    testZeroSpeed();
     char text[16];
     auto sample=Temperature::fromCelsius(-0.0625f,1234);
     Temperature::format(text,sample.at(4233));
@@ -37,11 +127,11 @@ int main() {
     panel={};
     assert(!panel.ready(2002));
     Controller c;
-    c.startStop(); assert(c.state==Stopped);
+    tapRun(c); assert(c.state==Stopped);
     c.value={125,88440};
     c.turn(1,0); c.reset();
     assert(c.value.seconds==0 && c.value.speed==125);
-    c.startStop(); c.advance(5000);
+    tapRun(c); c.advance(5000);
     assert(c.runtime==5000 && c.state==Playing);
     c.press(); c.turn(-1,5000); c.press();
     assert(c.target()==124);
@@ -59,18 +149,17 @@ int main() {
     c.value={-4,9}; c.turn(-1,6300); c.press(); c.press();
     assert(c.action()==Load); c.press();
     assert(c.value.speed==124 && c.value.seconds==5 && c.target()==0);
-    c.startStop(); c.turn(1,6400); c.turn(1,6500); c.press(); c.press();
+    tapRun(c); c.turn(1,6400); c.turn(1,6500); c.press(); c.press();
     assert(c.action()==Save); c.press(); assert(c.action()==Cancel);
     c.press(); assert(c.pendingSave<0);
     c.press(); c.press(); c.turn(1,6600); c.press();
     assert(c.pendingSave==0); c.pendingSave=-1;
-    c.reset(); assert(c.state==Paused && !c.value.speed);
+    c.reset(); assert(c.state==Playing && !c.value.speed && !c.target());
     c.press(); c.turn(-1,6700); c.press();
-    assert(c.value.speed==-1 && !c.target());
-    c.turn(-1,6800); c.press(); assert(c.target()==-1);
-    c.turn(1,6900); c.turn(1,7000); c.reset();
+    assert(c.target()==-1);
+    c.turn(1,7000); c.reset();
     assert(c.value.seconds==0 && c.target()==-1);
-    c.startStop(); assert(c.state==Stopped);
+    c.runButton(Button::Down); c.runButton(Button::Hold); assert(c.state==Stopped);
     Button b;
     b.update(true,0);assert(b.update(true,2100)==Button::None);
     b.update(false,2110);assert(b.update(false,2130)==Button::None);
@@ -140,7 +229,7 @@ int main() {
         }
     }
     for(int r:{-999,-1,0,1,999}) for(int s:{0,1,88440,359999}) {
-        c.value={r,s};c.stop();c.startStop();
+        c.value={r,s};c.stop();tapRun(c);
         for(int i=0;i<4;i++) {
             f.render(c); c.press(); f.render(c); c.press(); c.turn(1,7100);
         }

@@ -256,11 +256,13 @@ extern "C" void app_main() {
             }
             if(expired) {notice="WATCHDOG"; until=now+1200;}
             expired=false;
-        } else if(button==Button::Down) {
+        } else if(button!=Button::None || start.down) {
             push.requireRelease();
-            bool starting=ui.state==Stopped && ui.menu==Home;
-            ui.startStop();
-            if(starting && !ui.value.speed) {notice="SET RPM"; until=now+900;}
+            encoder.sum=0;
+            if(button==Button::Click && ui.playOnRelease && !ui.value.speed) {
+                notice="SET RPM"; until=now+900;
+            }
+            ui.runButton(button);
         } else if(click==Button::Hold) ui.reset();
         else if(click==Button::Click) ui.press();
         else if(delta && !push.down) ui.turn(delta,now);

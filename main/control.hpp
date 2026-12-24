@@ -22,6 +22,27 @@ struct DisplayStatus {
     bool ready(int64_t now) const { return address && now-sent<250; }
 };
 
+struct Button {
+    enum Event {None, Down, Click, Hold};
+    bool raw=true, down=true, consumed=true;
+    int64_t since=0, pressed=0;
+    // Discard a press even if it is still within the debounce interval.
+    // Require a stable release before accepting another press.
+    void requireRelease() { *this=Button{}; }
+    Event update(bool low,int64_t now) {
+        if(low!=raw) {raw=low; since=now;}
+        if(raw!=down && now-since>=20) {
+            down=raw;
+            if(down) { consumed=false; pressed=now; return Down; }
+            if(!consumed) return Click;
+        }
+        if(raw && down && !consumed && now-pressed>=2000) {
+            consumed=true; return Hold;
+        }
+        return None;
+    }
+};
+
 struct Controller {
     State state=Stopped;
     Field field=RPM;
@@ -31,17 +52,29 @@ struct Controller {
     int slot=0, choice=0, draft=0, streak=0, lastDir=0;
     int64_t elapsed=0, runtime=0, lastTurn=0;
     int pendingSave=-1;
+    bool playOnRelease=false;
     int left() const { return value.seconds-int(elapsed/1000); }
     int target() const { return state==Playing ? value.speed : 0; }
     void home() {
         menu=Home; field=RPM; edit=changed=false; lastDir=choice=0;
     }
-    void stop() { state=Stopped; elapsed=runtime=0; home(); }
-    void startStop() {
-        if(state!=Stopped) {stop(); return;}
-        if(!value.speed || menu!=Home) return;
-        if(edit && field==Time) value.seconds=draft;
-        home(); state=Playing;
+    void stop() {
+        state=Stopped; elapsed=runtime=0; playOnRelease=false; home();
+    }
+    void runButton(Button::Event event) {
+        if(event==Button::Down) {
+            // Pause immediately. Releasing this same press must not resume.
+            playOnRelease=state!=Playing && menu==Home;
+            if(state==Playing) { state=Paused; home(); }
+        } else if(event==Button::Hold) {
+            stop();
+        } else if(event==Button::Click && playOnRelease) {
+            // Starting and resuming wait for release so a hold never starts motion.
+            playOnRelease=false;
+            if(!value.speed || menu!=Home) return;
+            if(state==Stopped && edit && field==Time) value.seconds=draft;
+            home(); state=Playing;
+        }
     }
     bool advance(int64_t ms) {
         if(state!=Playing) return false;
@@ -52,8 +85,8 @@ struct Controller {
         return false;
     }
     void setSpeed(int s) {
+        // Zero silences STEP without changing the run clock or an explicit pause.
         value.speed=std::clamp(s,-cfg::maxSpeed,cfg::maxSpeed);
-        if(!value.speed && state==Playing) state=Paused;
     }
     void reset() {
         if(menu!=Home || field>Time) return;
@@ -128,26 +161,5 @@ struct Encoder {
             int d=sum>0?1:-1; sum=0; return d*cfg::encoderSign;
         }
         return 0;
-    }
-};
-
-struct Button {
-    enum Event {None, Down, Click, Hold};
-    bool raw=true, down=true, consumed=true;
-    int64_t since=0, pressed=0;
-    // Discard a press even if it is still within the debounce interval.
-    // Require a stable release before accepting another press.
-    void requireRelease() { *this=Button{}; }
-    Event update(bool low,int64_t now) {
-        if(low!=raw) {raw=low; since=now;}
-        if(raw!=down && now-since>=20) {
-            down=raw;
-            if(down) { consumed=false; pressed=now; return Down; }
-            if(!consumed) return Click;
-        }
-        if(raw && down && !consumed && now-pressed>=2000) {
-            consumed=true; return Hold;
-        }
-        return None;
     }
 };
