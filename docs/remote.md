@@ -30,6 +30,8 @@ The browser needs the server to authorize a new Bluetooth link. Once authorized,
 
 ## Choose a Wi-Fi network
 
+The [XIAO ESP32-C6](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) supports Wi-Fi 6 on **2.4 GHz only**. A dual-band router can use one network name for both bands as long as 2.4 GHz is enabled and accepts WPA2-Personal. A phone or router with a cellular 5G uplink can share it through a 2.4 GHz hotspot. The browser can reach the online controller over either Wi-Fi band or mobile data.
+
 1. Stop the agitator. Choose **Настройка Wi-Fi → Найти Agitator 01**. After first Bluetooth pairing this dialog opens automatically if the board is offline.
 2. The board scans in the background and lists up to twelve distinct protected 2.4 GHz networks. Select the desired name in **Сеть · 2,4 ГГц**. A less negative dBm value means a stronger signal. **Обновить список** scans again. **Другая или скрытая сеть…** accepts a manual name. The SSID takes 1–32 UTF-8 bytes.
 3. Enter the password (8–63 bytes) for a WPA2-Personal network and tap **Подключить к Wi-Fi**. Keep the tab open. The board tests the network in RAM for up to 20 seconds and saves the new profile only after getting an IP address on that network. On failure it returns to the previous profile and leaves Bluetooth available.

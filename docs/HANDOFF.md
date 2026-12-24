@@ -16,7 +16,8 @@
 
 - The first USB-only install verified the bootloader, application, partition table and remote profile. The boot log confirmed the external RF path. The bare board passed the idle check. The operator confirmed **Сервер** and a saved Wi-Fi network. **Нет экрана** is expected until the OLED is fitted. The controller locks motion in this state.
 - During the first test USB reported `sent=740 confirmed=740`, one MQTT connection, no Wi-Fi drops, no publish errors and zero STEP pulses. The broker received sequence 767 before the intentional update. This was a short test on the bench, with no motor or OLED connected.
-- The application update for the final pin map and background Wi-Fi scan reached 100% transfer. The port disappeared before verification. With VMOT off, match the XIAO by USB identity and [verify all three flash regions](firmware.md#verify-an-interrupted-transfer) against the original C6 build before commissioning.
+- **Final XIAO image verified over USB.** The application transfer completed just before the port disappeared. After reconnection, [verification](firmware.md#verify-an-interrupted-transfer) matched all three regions against the original C6 build, including the 1,323,280-byte application with the final pin map and asynchronous scan. No rewrite was needed. The saved network reconnected and the server received the first sample 9.2 seconds into the new boot.
+- The OLED responded at 0x3C. USB captured knob movement, presses, speed and time edits and a change from zero to one stored preset. A knob press interrupted the automated hands-off idle check. A subsequent 20-second interval showed STOPPED, zero pulses, 400,000 timer ticks and no encoder errors. RSSI ranged from −51 to −46 dBm after verification. Sent and confirmed sequences matched through 44, with no reported Wi-Fi drops or publish errors. The USB checks included resets. Motor operation and long-term stability on this board still need testing.
 - Both target builds passed image checks. The three pin profiles passed host checks. The C++ sanitizer tests, ten Python tests, simulator, local mTLS broker, Go tests, race detector, vet and Chromium tests passed. Browser tests used a simulated MQTT device and direct BLE. No motion command was sent to the bare XIAO. Both documented MQTT samples matched their firmware encoders.
 
 ## Dropout investigation
@@ -91,7 +92,7 @@ The last C3 image was `8c8d57b`. This board identified as an ESP32-C3 QFN32 revi
 
 ## Continue here
 
-Keep the C3 off. Disconnect all supplies before rewiring. With VMOT off, check the XIAO on USB with the OLED first. Confirm a stable display, STOPPED and zero STEP pulses. Then check the controls. Verify automatic Wi-Fi reconnect after a cold start and compare a short [supervised test](remote.md#operation) to the OLED. Check actual STEP timing under radio load before relying on powered motion. The future [private MQTT profile](mqtt.md) remains available separately.
+Keep the C3 off. Disconnect all supplies before rewiring. With VMOT off, compare a short [supervised test](remote.md#operation) to the OLED. Repeat Wi-Fi discovery without joining another network and check that MQTT receipts continue during the scan. Check actual STEP timing under radio load before relying on powered motion. The future [private MQTT profile](mqtt.md) remains available separately.
 
 1. The user deferred further encoder testing. If missed turns recur, start USB monitoring before the [12-click check in each direction](wiring.md#checking-for-skipped-clicks) and record the initial, turnaround and final counts.
 2. When a temperature probe is available, check the reading and its response to gentle warming. The probe is optional.
