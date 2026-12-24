@@ -29,12 +29,13 @@ function screen(){
  const pixels=new Uint8Array(8192)
  function box(x,y,w,h,v=1){for(let j=y;j<y+h;j++)pixels.fill(v,j*128+x,j*128+x+w)}
  function label(s,x,y,k=1,align=0,v=1){
-  const w=(Array.from(s).reduce((a,c)=>a+font[c].length+1,0)-1)*k
+  const width=k===3&&s.length>5?2:k
+  const w=(Array.from(s).reduce((a,c)=>a+font[c].length+1,0)-1)*width
   x-=Math.floor(w*align)
   for(const c of s){for(const col of font[c]){
-   for(let j=0;j<7;j++)if(col>>j&1)box(x,y+j*k,k,k,v)
-   x+=k
-  }x+=k}
+   for(let j=0;j<7;j++)if(col>>j&1)box(x,y+j*k,width,k,v)
+   x+=width
+  }x+=width}
  }
  if(pairUntil){
   label('ONLINE PAIRING',64,2,1,.5)
@@ -57,8 +58,8 @@ function screen(){
  if(state===1){for(let i=0;i<7;i++)box(3,2+i,7-2*Math.abs(i-3),1,0)}
  else if(state===2){box(3,2,2,7,0);box(7,2,2,7,0)}
  else box(3,2,7,7,0)
- label(['STOPPED','PLAY','PAUSED'][state],14,2,1,0,0)
- const heading=menu?'PRESETS':field===2?'PRESETS':field===3?state===1?'PAUSE':'RESUME':
+ label(slowing()?'SLOWING':['STOPPED','PLAY','PAUSED'][state],14,2,1,0,0)
+ const heading=slowing()?(state===2?'TO PAUSE':'TO STOP'):menu?'PRESETS':field===2?'PRESETS':field===3?state===1?'PAUSE':'RESUME':
   edit?field?'EDIT TIME':'EDIT RPM':rpm<0?'CCW':rpm>0?'CW':'--'
  label(heading,125,2,1,1,0)
  if(menu){
@@ -91,7 +92,7 @@ function screen(){
  }
  const setting=field===1&&edit
  const interval=setting?draft:duration
- row(0,12,26,'RPM',speed(rpm),3)
+ row(0,12,26,'RPM',speed(slowing()?drive:rpm),3)
  const degrees=$('probe').valueAsNumber,lit=+!(field===0&&edit)
  label(degrees>=-55&&degrees<=125?degrees.toFixed(1):'--.-',30,27,1,1,lit)
  box(32,27,3,3,lit);box(33,28,1,1,1-lit)
@@ -113,7 +114,7 @@ const clock=t=>[Math.floor(t/3600)%100,Math.floor(t/60)%60,t%60].map(n=>String(n
 const remaining=()=>duration-Math.floor(elapsed/1000)
 const key='lab-agitator.presets.v1'
 const lastKey='lab-agitator.last.v1'
-const valid=x=>x&&Number.isInteger(x.rpm)&&Math.abs(x.rpm)<=999&&
+const valid=x=>x&&Number.isInteger(x.rpm)&&Math.abs(x.rpm)<=1500&&
  Number.isInteger(x.duration)&&x.duration>=0&&x.duration<=359999
 let slots=Array(10).fill(null),persistent=true
 let savedSettings={rpm:0,duration:0},nextSave=performance.now()+60000
@@ -139,6 +140,8 @@ function autoSave(){
  draw()
 }
 let state,rpm,duration,elapsed,runtime,field,edit,draft,last,menu,slot=0,choice,timer
+let drive=0,carry=0
+const slowing=()=>state!==1&&drive!==0
 let pairUntil=0,runTimer=null,playOnRelease=false
 let lastTurn=-Infinity,previousDir=0,streak=0,changed=false
 function home(){
@@ -154,6 +157,7 @@ function demo(){
  ;[state,rpm,duration,runtime,field]=[[0,0,0,0,0],[1,125,900,352000,0],[2,125,900,352000,0],
  [1,-5,0,83000,0],[0,125,88440,0,1],[0,savedSettings.rpm,savedSettings.duration,0,0]][$('demo').selectedIndex]
  elapsed=duration?runtime:0
+ drive=state===1?rpm:0;carry=0
  last=performance.now()
  $('demo').blur()
  draw()
@@ -169,24 +173,31 @@ function draw(){
  edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Press to finish.':
  'Turn to select RPM, time or presets. Press to edit.'+(!rpm&&state!==1?' Set a nonzero speed to run.':''))+
  (persistent?'':' Storage unavailable. Changes may be lost on reload.')
- $('start').textContent=pairUntil?'Cancel':['Start','Pause','Resume'][state]
+ $('start').textContent=pairUntil?'Cancel':slowing()?'Slowing…':['Start','Pause','Resume'][state]
 }
 function stop(){home();state=runtime=elapsed=0;draw()}
 function sync(){
  const now=performance.now(),delta=now-last
  last=now
- if(state!==1)return true
+ const steps=Math.floor((delta+carry)/5)
+ carry=delta+carry-steps*5
+ const target=state===1?rpm:0
+ drive+=Math.max(-steps,Math.min(steps,target-drive))
+ if(state!==1)return !slowing()
  runtime+=delta
  if(duration){
   elapsed+=delta
-  if(elapsed>=duration*1000){stop();return false}
+  if(elapsed>=duration*1000){drive=0;stop();return false}
+  const limit=Math.floor((duration*1000-elapsed)/5)
+  drive=Math.min(limit,Math.max(-limit,drive))
  }
  return true
 }
 function setSpeed(r){
- rpm=Math.max(-999,Math.min(999,r))
+ rpm=Math.max(-1500,Math.min(1500,r))
 }
 function reset(){
+ if(slowing())return
  if(pairUntil){pairUntil=0;draw();return}
  if(!state&&!menu&&field===2&&$('link').selectedIndex===2){
   pairUntil=performance.now()+120000;draw();return
@@ -274,11 +285,11 @@ function cancelRun(){
 }
 function runDown(){
  if(pairUntil){pairUntil=0;cancelHold();draw();return}
- if(runTimer!==null||!sync())return
+ if(runTimer!==null||(!sync()&&!slowing()))return
  cancelHold()
- playOnRelease=state!==1&&!menu
+ playOnRelease=!slowing()&&state!==1&&!menu
  if(state===1){state=2;home()}
- runTimer=setTimeout(()=>{playOnRelease=false;stop()},2000)
+ runTimer=setTimeout(()=>{sync();playOnRelease=false;stop()},2000)
  draw()
 }
 function runUp(){
@@ -325,7 +336,7 @@ document.onkeyup=e=>{
 }
 setInterval(()=>{
  if(pairUntil){if(performance.now()>=pairUntil)pairUntil=0;draw()}
- if(state===1&&sync())draw()
+ if(state===1||slowing()){sync();draw()}
  autoSave()
 },200)
 $('demo').selectedIndex=savedSettings.rpm||savedSettings.duration?5:0
