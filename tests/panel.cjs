@@ -1,19 +1,21 @@
 const mqtt=require('mqtt'),assert=require('node:assert/strict');
 const {chromium}=require("playwright-core");
 const device='agitator-01',base='lab/v1/agitator/'+device+'/';
-const pageAddress='http://127.0.0.1:18440/';
+const pageAddress='http://127.0.0.1:18440/agitator/';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'agitator-test-'));
 const credentials = {};
-for(const name of ['operator','device']){
+for(const name of ['device']){
  const key=crypto.randomBytes(32).toString('hex');
  fs.writeFileSync(path.join(dir,name+'.sha256'),crypto.createHash('sha256').update(key).digest('hex'));
  credentials[name]=key;
 }
 const credential = n=>credentials[n];
-const service=require('node:child_process').spawn(path.resolve(process.argv[2]),[],{cwd:dir,stdio:'ignore'});
+const seed=crypto.randomBytes(32);
+fs.writeFileSync(path.join(dir,'pairing.hex'),seed.toString('hex'));
+const service=require('node:child_process').spawn(path.resolve(process.argv[2]),[],{cwd:dir,env:{...process.env,AGITATOR_DATA:dir},stdio:'ignore'});
 process.on('exit',()=>{service.kill();fs.rmSync(dir,{recursive:true,force:true})});
 (async()=>{
 const browser=await chromium.launch({headless:true,timeout:12000});
@@ -21,10 +23,8 @@ const page=await browser.newPage({viewport:{width:390,height:844}});
 page.on('pageerror',e=>console.error(e.message));
 let c;try {
  assert.equal(service.exitCode,null);await page.goto(pageAddress);
- await page.fill('#key',credential('operator'));
- await page.click('#unlock button');
- await page.waitForSelector('#panel',{timeout:5000});
- assert.equal(await page.locator('#toggle').isDisabled(),true);
+ await page.waitForSelector('#login');
+ await page.exposeFunction('deviceProof',nonce=>Array.from(crypto.createHmac('sha256',seed).update('PAIR').update(Buffer.from(nonce)).update('010023').digest().subarray(0,16)));
  // Test offline setup with an ATT-sized fake BLE transport and real Web Crypto.
  const network='Lab Wi-Fi 01', password='test-credential-only';
  let leaked=false;
@@ -35,11 +35,16 @@ let c;try {
  await page.evaluate(()=>{
   const uuid='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
   window.parts=[];
+  let nonce;
+  const proof={
+   writeValueWithResponse:async part=>{nonce=Array.from(part)},
+   readValue:async()=>new DataView(Uint8Array.from([2,...await window.deviceProof(nonce)]).buffer)
+  };
   const ble={
    gatt:{connected:true,connect:async()=>ble,disconnect:()=>{}},
    addEventListener:()=>{},
    getPrimaryService:async id=>{if(id===uuid)return ble},
-   getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble},
+   getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble;if(id===uuid.replace('1300','1302'))return proof},
    readValue:async()=>new DataView(Uint8Array.from([parts.length?2:0,1,2,3,4,5,6,7,8,9,10,11,12]).buffer),
    writeValueWithResponse:async part=>parts.push(Array.from(part))
   };
@@ -47,8 +52,14 @@ let c;try {
    if(options.filters[0].services[0]===uuid)return ble;
   }}});
  });
- await page.click('#wifi');
- await page.click('#find');
+ await page.evaluate(()=>document.querySelector('#near').disabled=false);
+ await page.click('#near');
+ await page.fill('#code','010023',{timeout:3500});
+ await page.click('#pairSubmit');
+ await page.waitForSelector('#panel',{timeout:5000});
+ assert.equal(await page.locator('#toggle').isDisabled(),true);
+ assert(await page.evaluate(()=>!document.cookie.includes('agitator_session')));
+ assert.equal((await page.context().cookies()).filter(c=>c.name==='agitator_session'&&c.secure&&c.httpOnly).length,1);
  await page.fill('#ssid',network);
  await page.fill('#wifiPassword',password);
  await page.click('#join');
@@ -56,7 +67,7 @@ let c;try {
  const parts=await page.evaluate(()=>window.parts);
  parts.forEach((v,i)=>{assert(v.length<=20);assert.equal(v[0],i|(i===parts.length-1?128:0))});
  const msg=Buffer.from(parts.flatMap(v=>v.slice(1)));
- const setup=crypto.hkdfSync('sha256',credential('operator'),'lab/v1/agitator/agitator-01','wifi-setup-v1',32);
+ const setup=crypto.createHmac('sha256',seed).update('WIFI').update(Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12])).digest();
  const dec=crypto.createDecipheriv('aes-256-gcm',setup,msg.subarray(0,12));
  dec.setAAD(Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12]));
  dec.setAuthTag(msg.subarray(-16));
@@ -73,6 +84,7 @@ let c;try {
  let messages=0;
  c.on('message',(topic,p,pk)=>{
   assert.equal(topic,base+'command'); assert(!pk.retain);assert.equal(pk.qos,0);
+  if(p.toString()==='paired 098765')return;
   const [boot,seq,revision,time,action,rpm,seconds,slot]=p.toString().split(' ');
   assert.equal(boot,s.boot);assert.equal(Number(revision),s.revision); messages++;
   if(action==='start'){s.rpm_tenths=+rpm;s.duration_s=+seconds;s.state='playing'}
@@ -88,6 +100,21 @@ let c;try {
  sample();const interval=setInterval(sample,1000);interval.unref();
  await page.waitForFunction(()=>!document.querySelector('#toggle').disabled,null,{timeout:6000});
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const other=await browser.newPage({viewport:{width:360,height:720}});
+ await other.goto(pageAddress);
+ await other.click('#away',{timeout:6000});
+ await c.publishAsync(base+'pair','098765');
+ await other.fill('#code','098765');
+ await other.click('#pairSubmit');
+ await other.waitForSelector('#panel',{timeout:5000});
+ await other.reload();await other.waitForSelector('#panel',{timeout:5000});
+ await page.click('#browsers');
+ page.once('dialog',d=>d.accept());
+ await page.getByText('Remove',{exact:true}).click({timeout:4000});
+ await other.waitForSelector('#login',{timeout:4500});
+ await other.close();
+ await page.click('#closeDevices');
+ console.log('Online OLED code, independent browser cookies, persistence and revocation passed.');
  async function click(id,confirm){
   const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
   for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Confirmed'),null,{timeout:6500})
@@ -107,4 +134,4 @@ let c;try {
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:6500});
  console.log('Verified login, MQTT, mobile layout, offline lock and simulated commands:',messages);
 }finally{if(c?.connected)c.end(true);await browser.close()}
-})().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});
+})().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});

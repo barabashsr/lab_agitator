@@ -5,14 +5,29 @@
 <link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
 </head><body>
 <main>
-<header><svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><circle cx="21" cy="21" r="4"/><path d="M25 7a15 15 0 0 1 11 15l-5-4M17 35A15 15 0 0 1 6 20l5 4M8 13a15 15 0 0 1 10-6m16 22a15 15 0 0 1-10 6"/></g></svg><h1>Agitator <span>01</span></h1><button id="logout" class="link" hidden>Lock</button></header>
+<header><svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><circle cx="21" cy="21" r="4"/><path d="M25 7a15 15 0 0 1 11 15l-5-4M17 35A15 15 0 0 1 6 20l5 4M8 13a15 15 0 0 1 10-6m16 22a15 15 0 0 1-10 6"/></g></svg><h1>Agitator <span>01</span></h1><button id="browsers" class="link" hidden>Browsers</button></header>
 <section id="login">
-<h2>Operator access</h2>
-<p>Enter the access key for this instrument.</p>
-<form id="unlock"><label>Access key<input id="key" type="password" autocomplete="current-password" required maxlength="64" spellcheck="false"></label>
-<button class="primary">Unlock panel</button></form>
+<div class="split"><h2 id="loginTitle">Pair this browser</h2><small id="presence" role="status">Checking…</small></div>
+<div id="choices">
+<p>Enter the six digits shown on Agitator 01 to give this browser remote control.</p>
+<button id="near" class="primary"><svg width="20" height="22" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l12 12-6 4V2l6 4L4 18"/></svg>Pair with Bluetooth</button>
+<p id="nearHint">Nearby · Keep the agitator stopped. Bluetooth is available for five minutes after power-up.</p>
+<button id="away" disabled>Pair online</button>
+<p id="awayHint">Available once the agitator connects to the server.</p>
+</div>
+<form id="pairForm" hidden>
+<p id="how"></p>
+<label>Code on the OLED<input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="000000" autocomplete="one-time-code" required></label>
+<button class="primary" id="pairSubmit">Pair this browser</button>
+<button type="button" class="link" id="cancelPair">Back</button>
+</form>
 <p id="error" role="alert"></p>
 </section>
+<dialog id="devices" aria-labelledby="devicesTitle">
+<div class="split"><h2 id="devicesTitle">Paired browsers</h2><button class="link" id="closeDevices">Close</button></div>
+<p>Each browser can control this agitator for 180 days. Removing access leaves a running program active.</p>
+<div id="deviceList"></div><p id="deviceError" role="alert"></p>
+</dialog>
 <div id="panel" hidden>
 <button id="wifi" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>Set up Wi-Fi<span>Bluetooth</span></button>
 <section class="instrument">
