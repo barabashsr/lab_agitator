@@ -1,5 +1,6 @@
 #pragma once
 #include "control.hpp"
+#include "dial.hpp"
 #include "temperature.hpp"
 #include <cstdio>
 #include <cstring>
@@ -91,6 +92,20 @@ struct Frame {
     }
     static void clock(char *s,int64_t t) {
         snprintf(s,32,"%02d:%02d:%02d",int(t/3600%100),int(t/60%60),int(t%60));
+    }
+    void renderDial(const PairDial &dial) {
+        memset(pages,0,sizeof pages);
+        for(auto &page:pages) page[0]=0x40;
+        centered(dial.ticket?"PAIR BY BLE":"PAIR ONLINE",64,2);
+        for(unsigned i=0;i<6;++i) {
+            int x=5+i*20;
+            bool selected=i==dial.index;
+            if(selected) rect(x-2,14,19,27);
+            char digit[2]={i>dial.index?'-':dial.digits[i],0};
+            text(digit,x,17,3,false,!selected);
+        }
+        centered("TURN AND CLICK",64,44);
+        centered("HOLD TO CANCEL",64,55);
     }
     void render(const Controller &c,const char *notice=nullptr,int temperature=Temperature::unavailable) {
         memset(pages,0,sizeof pages);

@@ -31,7 +31,8 @@ namespace lab {
 namespace {
 constexpr auto tag="labnet";
 constexpr EventBits_t retry=BIT0, ipReady=BIT1, clockReady=BIT2, brokerReady=BIT3;
-QueueHandle_t samples, commands;
+QueueHandle_t samples, commands, approvals;
+struct Approval {int64_t created; char digits[6];};
 EventGroupHandle_t events;
 std::atomic<const char *> link{"off"};
 struct Config {
@@ -93,6 +94,7 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
     } else if(id==MQTT_EVENT_DISCONNECTED) {
         xEventGroupClearBits(events,brokerReady);
         if(commands) xQueueReset(commands);
+        if(approvals) xQueueReset(approvals);
     } else if(id==MQTT_EVENT_DATA && c.web && !event->retain && !event->dup &&
               event->qos==0 && !event->current_data_offset &&
               event->data_len==event->total_data_len && event->topic &&
@@ -273,6 +275,9 @@ void run(Config &c) {
         }
         if(!(bits&brokerReady)) { link="broker"; continue; }
         link="online";
+        Approval code;
+        if(approvals && xQueueReceive(approvals,&code,0)==pdTRUE && now-code.created<2500)
+            esp_mqtt_client_publish(mqtt,c.topics.pair,code.digits,6,0,0);
         if(!fresh || now-sample.uptime>1500) continue;
         timeval tv;
         gettimeofday(&tv,nullptr);
@@ -299,7 +304,8 @@ void start() {
     static Config config{};
     link="fault";
     if(!load(config)) return;
-    if(config.web && !(commands=xQueueCreate(2,sizeof(Command)))) return;
+    if(config.web && (!(commands=xQueueCreate(2,sizeof(Command))) ||
+                      !(approvals=xQueueCreate(1,sizeof(Approval))))) return;
     samples=xQueueCreate(1,sizeof(Sample));
     events=xEventGroupCreate();
     if(!samples || !events) return;
@@ -307,8 +313,14 @@ void start() {
     if(xTaskCreate(worker,"telemetry",8192,&config,1,nullptr)!=pdPASS) link="fault";
 }
 bool take(Command &command) {
-    return commands && (xEventGroupGetBits(events)&brokerReady) &&
+    return commands && events && (xEventGroupGetBits(events)&brokerReady) &&
            xQueueReceive(commands,&command,0)==pdTRUE;
+}
+bool submitCode(const char *digits,int64_t now) {
+    if(!approvals || !events || !(xEventGroupGetBits(events)&brokerReady)) return false;
+    Approval a{now,{}};
+    memcpy(a.digits,digits,6);
+    return xQueueSend(approvals,&a,0)==pdTRUE;
 }
 void offer(const Sample &sample) {
     if(samples) xQueueOverwrite(samples,&sample);

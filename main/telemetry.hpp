@@ -28,12 +28,13 @@ inline bool validId(const char *id) {
 }
 
 struct Topics {
-    char state[64], availability[64], command[64];
+    char state[64], availability[64], command[64], pair[64];
     bool init(const char *id) {
         if(!validId(id)) return false;
         snprintf(state,sizeof(state),"lab/v1/agitator/%s/state",id);
         snprintf(availability,sizeof(availability),"lab/v1/agitator/%s/availability",id);
         snprintf(command,sizeof(command),"lab/v1/agitator/%s/command",id);
+        snprintf(pair,sizeof(pair),"lab/v1/agitator/%s/pair",id);
         return true;
     }
 };
@@ -74,6 +75,7 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
 
 // Only the explicitly provisioned WebSocket profile accepts commands.
 bool take(Command &command);
+bool submitCode(const char *digits,int64_t now);
 void start();
 void offer(const Sample &sample);
 const char *status();

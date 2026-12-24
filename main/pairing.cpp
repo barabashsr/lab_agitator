@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "mbedtls/gcm.h"
+#include "mbedtls/md.h"
 #include "mbedtls/platform_util.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
@@ -20,6 +21,12 @@ constexpr char tag[]="setup", name[]="Agitator 01";
 // Browser UUIDs are 9c7d1300/1-c1d4-4247-a391-f34b1b263fa2.
 ble_uuid128_t service=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x00,0x13,0x7d,0x9c);
 ble_uuid128_t channel=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x01,0x13,0x7d,0x9c);
+ble_uuid128_t pairing=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x02,0x13,0x7d,0x9c);
+struct Answer {uint32_t ticket; char digits[6];};
+QueueHandle_t replies;
+std::atomic<uint32_t> current{0}, pending{0};
+uint32_t counter=0;
+uint8_t nonce[16]{},proof[17]{};
 QueueHandle_t incoming;
 std::atomic<Status> state{Ready};
 const uint8_t *secret;
@@ -28,6 +35,39 @@ Packet frame;
 bool started=false;
 int64_t elapsed() {return esp_timer_get_time()/1000;}
 
+bool mac(const uint8_t *input,size_t length,uint8_t *out) {
+    return mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+                           secret,32,input,length,out)==0;
+}
+int pairAccess(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
+    if(!open(elapsed())) return BLE_ATT_ERR_UNLIKELY;
+    if(ctx->op==BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        uint16_t length=0;
+        if(ble_hs_mbuf_to_flat(ctx->om,nonce,sizeof nonce,&length) || length!=sizeof nonce)
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        memset(proof,0,sizeof proof);
+        proof[0]=1;
+        current=++counter;
+        pending=counter;
+        return 0;
+    }
+    if(ctx->op!=BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
+    Answer a{};
+    if(xQueueReceive(replies,&a,0)==pdTRUE && a.ticket==current && proof[0]==1) {
+        proof[0]=3;
+        if(a.digits[0]) {
+            uint8_t message[26]={'P','A','I','R'},digest[32];
+            memcpy(message+4,nonce,16);
+            memcpy(message+20,a.digits,6);
+            if(mac(message,sizeof message,digest)) {
+                proof[0]=2;
+                memcpy(proof+1,digest,16);
+            }
+            mbedtls_platform_zeroize(digest,sizeof digest);
+        }
+    }
+    return os_mbuf_append(ctx->om,proof,sizeof proof)==0?0:BLE_ATT_ERR_INSUFFICIENT_RES;
+}
 void accept() {
     // Web Crypto sends IV | ciphertext | tag. The per-connection challenge
     // is authenticated as additional data and is consumed on each attempt.
@@ -35,10 +75,14 @@ void accept() {
     size_t length=frame.size-28;
     mbedtls_gcm_context gcm;
     mbedtls_gcm_init(&gcm);
-    bool ok=mbedtls_gcm_setkey(&gcm,MBEDTLS_CIPHER_ID_AES,secret,256)==0 &&
+    uint8_t context[16]={'W','I','F','I'},key[32];
+    memcpy(context+4,challenge,sizeof challenge);
+    bool ok=mac(context,sizeof context,key) &&
+        mbedtls_gcm_setkey(&gcm,MBEDTLS_CIPHER_ID_AES,key,256)==0 &&
         mbedtls_gcm_auth_decrypt(&gcm,length,frame.bytes,12,challenge,sizeof challenge,
             frame.bytes+12+length,16,frame.bytes+12,plain)==0;
     mbedtls_gcm_free(&gcm);
+    mbedtls_platform_zeroize(key,sizeof key);
     esp_fill_random(challenge,sizeof challenge);
     Network candidate;
     if(ok && candidate.unpack(plain,length) && open(elapsed())) {
@@ -88,6 +132,8 @@ int event(ble_gap_event *e,void*) {
         frame.reset();
         esp_fill_random(challenge,sizeof challenge);
     } else if(e->type==BLE_GAP_EVENT_DISCONNECT || e->type==BLE_GAP_EVENT_CONNECT) {
+        current=0; pending=0;
+        memset(proof,0,sizeof proof);
         frame.reset();
         advertise();
     }
@@ -100,13 +146,17 @@ void host(void*) { nimble_port_run(); nimble_port_freertos_deinit(); }
 }
 bool start(const uint8_t *key) {
     incoming=xQueueCreate(1,sizeof(Network));
-    if(!incoming || nimble_port_init()!=ESP_OK) return false;
+    replies=xQueueCreate(1,sizeof(Answer));
+    if(!incoming || !replies || nimble_port_init()!=ESP_OK) return false;
     secret=key;
     ble_svc_gap_init(); ble_svc_gatt_init();
-    static ble_gatt_chr_def chars[2]{};
+    static ble_gatt_chr_def chars[3]{};
     chars[0].uuid=&channel.u;
     chars[0].access_cb=access;
     chars[0].flags=BLE_GATT_CHR_F_READ|BLE_GATT_CHR_F_WRITE;
+    chars[1].uuid=&pairing.u;
+    chars[1].access_cb=pairAccess;
+    chars[1].flags=BLE_GATT_CHR_F_READ|BLE_GATT_CHR_F_WRITE;
     static ble_gatt_svc_def services[2]{};
     services[0].type=BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid=&service.u;
@@ -117,6 +167,14 @@ bool start(const uint8_t *key) {
     nimble_port_freertos_init(host);
     started=true;
     return true;
+}
+uint32_t requested() {return pending.exchange(0);}
+bool connected(uint32_t ticket) {return ticket && current==ticket && open(elapsed());}
+void answer(uint32_t ticket,const char *digits) {
+    if(!connected(ticket)) return;
+    Answer a{ticket,{}};
+    if(digits) memcpy(a.digits,digits,6);
+    xQueueOverwrite(replies,&a);
 }
 bool take(Network &c) {return incoming && xQueueReceive(incoming,&c,0)==pdTRUE;}
 void result(Status status) {state=status;}

@@ -44,6 +44,9 @@ struct Packet {
 };
 
 bool start(const uint8_t *key);
+uint32_t requested();
+bool connected(uint32_t ticket);
+void answer(uint32_t ticket,const char *digits);
 bool take(Network &candidate);
 void result(Status status);
 void expire(int64_t uptime);
