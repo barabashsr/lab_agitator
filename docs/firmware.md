@@ -90,16 +90,19 @@ After flashing, leave the motor power disconnected and the controls untouched. R
 ./tools/device.sh monitor
 ```
 
-The idle check looks for at least four seconds of stopped, zeroed status, released switches, a working NVS handle, the configured EN mode, low STEP, no pulses since boot and a timer callback rate within 5% of 20 kHz. A bare board can pass with `oled=offline`. With a panel fitted, also verify a stable `0x3C` or `0x3D` and inspect the screen.
+The idle check looks for at least four seconds of STOPPED status, stable settings, released switches, a working NVS handle, the configured EN mode, low STEP, no pulses since boot and a timer callback rate within 5% of 20 kHz. RPM and time must be zero unless the board reports a successful restore. A bare board can pass with `oled=offline`. With a panel fitted, also verify a stable `0x3C` or `0x3D` and inspect the screen.
 
 A low-priority task prints status over the [ESP-IDF secondary console](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-guides/usb-serial-jtag-console.html) on input and state changes, every two seconds at rest and every second during a run. USB provides no commands to start or change motion. The queue retains only the newest report so a slow reader can miss intermediate events.
 
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
+- `restored=1` means startup found valid settings in `last`. `autosaves` counts successful automatic saves since boot. A minute with unchanged settings leaves the count alone.
 - `temp_c=23.5` is a sample in degrees Celsius. `temp_c=NA` means no valid sample. The idle check allows an absent probe.
 - `enc` counts signed detents since boot, even without the display. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
 - `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 
-Preset slots use NVS namespace agitator, keys p1 through p5. Each holds two signed 32-bit integers in order, speed in tenths of RPM and interval in seconds. Invalid length or out-of-range values are ignored. Only confirmed saves write flash. NVS failure leaves normal operation available without persistent saving. The firmware does not automatically erase NVS.
+The `agitator` NVS namespace holds manual slots `p1` through `p5` and a separate automatic record `last`. Each holds two signed 32-bit integers in order, speed in tenths of RPM and configured interval in seconds. Invalid length or out-of-range values are ignored. Startup reads `last` into the settings only. Run state, timer progress and unfinished time edits are never stored. NVS failure leaves normal operation available without persistent saving. The firmware does not automatically erase NVS.
+
+Manual saves write the selected slot immediately. Beginning at 60 seconds of uptime, the controller compares its settings to the last successful automatic save once per minute. It sends a changed pair to a low-priority flash task. Successful writes advance the comparison baseline to that snapshot. A failed write shows SAVE ERROR and the next minute checks the current settings again. No automatic write occurs for unchanged settings or a moving countdown.
 
 ## Motion calibration
 

@@ -44,10 +44,11 @@ SuperMini                       Encoder
 
 On a bare encoder, also connect the second switch terminal to GND. Check the [display voltage and I²C configuration](#display-and-controls) before connecting USB.
 
-1. With the agitator firmware installed, connect USB. The OLED should show **STOPPED**, **0.0 RPM**, **00:00:00** and **CONTINUOUS**. Run [the USB idle check](firmware.md#usb-status) before touching the controls.
+1. With the agitator firmware installed, connect USB. The OLED should show **STOPPED** with the last automatically saved settings, or zero speed and time on first boot. Run [the USB idle check](firmware.md#usb-status) before touching the controls. For this test, reset any nonzero RPM and TIME by selecting each row and holding the encoder for two seconds. Return to RPM.
 2. Click the encoder once. RPM should invert. Turn **three slow clicks clockwise**, about half a second apart. Expect **+0.3 RPM**. If the number decreases, check A/B. If it changes only every second click, check the detent setting in [config.hpp](../main/config.hpp).
 3. Hold the encoder for just over two seconds and release. Expect **0.0 RPM** with editing closed. Turn one click clockwise to TIME, click once, turn two slow clicks clockwise and click again. Expect **00:00:10**.
-4. To check storage, turn one more click to PRESETS. Click to browse, choose an **EMPTY** slot, click for options and click SAVE. Wait for SAVED. Unplug and reconnect USB. The main screen must start at zero. Load the same slot and check that ten seconds return with the controller stopped.
+4. To check storage, turn one more click to PRESETS. Click to browse, choose an **EMPTY** slot, click for options and click SAVE. Wait for SAVED. Clear TIME, return to that slot and click LOAD. Check that ten seconds return with the controller stopped.
+5. To test automatic saving, set a distinct RPM. Watch `autosaves` in the USB monitor. It should increment on the next minute of uptime and stay unchanged after another minute without edits. Reconnect USB. Confirm STOPPED, the same RPM and full interval, `restored=1` and zero pulses.
 
 If the OLED is blank, run `./tools/device.sh monitor`. With `oled=offline` the controller ignores commands. Check power, common ground, SDA/SCL, pull-ups and interface selection with power disconnected. If an address appears, the module acknowledged a frame. Check its controller model, reset circuit and orientation. The `enc` count and `push` flag can help check the encoder independently.
 
@@ -128,7 +129,7 @@ Connect RST to SLP and ensure both are high. With power off, verify continuity f
 1. With everything unpowered, connect both [motor winding pairs](#motor-leads).
 2. Wire the [motor supply and capacitor](#choosing-a-motor-supply). Keep motor current out of the ESP ground wiring.
 3. Set the current limit per the exact carrier instructions, sense resistor and motor phase rating. NEMA 17 specifies frame size. It does not determine the current or step angle. Check cooling and keep wiring clear of the rotating assembly.
-4. Flash with motor power off. Confirm STOPPED and zero RPM. Test the encoder, timer, presets and button before enabling motor power.
+4. Flash with motor power off. Confirm STOPPED and zero pulses. Check the restored settings and test the encoder, timer, presets and button before enabling motor power.
 5. Secure the unloaded motor with the wire removed. Set +1.0 RPM and 10 seconds. Apply driver power and press Start. Check direction, stop and automatic timeout. Repeat at negative speed. At 1 RPM and 3200 pulses per revolution the shaft should turn about 60° in 10 seconds, allowing for acceleration. Check a full minute for calibration.
 6. Verify pause and stop from a submenu. With VMOT off, power-cycle USB and check for no unexpected restart. Remove power before fitting a secured, centered wire. Guard the rotating parts, secure the can and check clearance at the lowest speed. Stop if the wire whips or strikes the can. Provide an accessible hardware power cutoff. The software button is not an emergency stop.
 

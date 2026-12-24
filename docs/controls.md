@@ -14,7 +14,13 @@
 - **Hold the separate button for two seconds to stop.** This clears progress and restores the configured interval. Holding from STOPPED or PAUSED never starts rotation.
 - Starting and resuming take effect on release. Choose a nonzero speed and leave the preset menu first. Starting from STOPPED in the time editor accepts the displayed value. Confirm edits with the encoder before resuming a paused run.
 - You can also select PAUSE or RESUME and click the encoder. While PAUSED, changing RPM alone leaves the run paused.
-- Power-up always starts stopped at zero speed and time. No preset loads automatically.
+- Power-up always starts **STOPPED**. Check the restored speed and interval before starting.
+
+## Remembering settings
+
+Once a minute the controller checks the signed RPM and full timer interval. It saves them together only if they differ from the last successful save. This works during PLAY, PAUSED and STOPPED. Speed changes apply live. Confirm a TIME edit before it can be saved.
+
+After a restart the controller restores those settings with a fresh timer. It never resumes motion or restores elapsed progress. With no valid saved settings, RPM and time start at zero. Changes made since the last minute check can be lost when power is removed. To keep a particular setup immediately, use [SAVE in a preset slot](#presets). The five slots are independent of automatic saves.
 
 ## Temperature
 
