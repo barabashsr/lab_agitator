@@ -1,0 +1,111 @@
+---
+- name: Deploy isolated agitator bridge on the video server
+  hosts: vidsrv
+  become: true
+  gather_facts: false
+  vars:
+    root: /opt/lab-agitator
+    keys: "{{ lookup('env','HOME') }}/.config/lab/agitator-01"
+    image_tag: "{{ lookup('file', playbook_dir + '/../build-panel/image.txt') }}"
+  tasks:
+    - name: Verify the host and the live proxy
+      ansible.builtin.shell: |
+        set -eu
+        test "$(hostname)" = vidsrv
+        test "$(uname -m)" = aarch64
+        test "$(df -Pm / | tail -1 | awk '{print $4}')" -gt 200
+        docker exec nginx nginx -t
+        grep -q 'server_name frigate.polzaoil.ru;' /opt/nginx/nginx.conf
+        test -f /opt/nginx/nginx.conf
+      changed_when: false
+    - name: Create app configuration folder
+      ansible.builtin.file:
+        path: "{{ root }}/config"
+        state: directory
+        owner: root
+        group: "65534"
+        mode: "0750"
+    - name: Install only hashes of the random keys
+      ansible.builtin.copy:
+        src: "{{ keys }}/{{ item }}.sha256"
+        dest: "{{ root }}/config/{{ item }}.sha256"
+        owner: root
+        group: "65534"
+        mode: "0440"
+      loop: [operator, device]
+      register: credentials
+      no_log: true
+    - name: Transfer the ARM64 scratch image
+      ansible.builtin.copy:
+        src: ../build-panel/panel.tar.gz
+        dest: "{{ root }}/panel.tar.gz"
+        mode: "0600"
+      register: archive
+    - name: Check image presence
+      ansible.builtin.command: "docker image inspect {{ image_tag }}"
+      register: installed
+      changed_when: false
+      failed_when: false
+    - name: Import the small app image
+      ansible.builtin.command: "docker load -i {{ root }}/panel.tar.gz"
+      when: archive.changed or installed.rc != 0
+    - name: Check current container
+      ansible.builtin.shell: |
+        docker ps --filter name='^/lab-agitator$' --format '{% raw %}{{.Image}}{% endraw %}'
+      register: current
+      changed_when: false
+    - name: Run the app with local listeners and bounded resources
+      ansible.builtin.shell: |
+        set -eu
+        if docker container inspect lab-agitator >/dev/null 2>&1; then
+          docker rm -f lab-agitator
+        fi
+        docker run -d --name lab-agitator --network host --restart unless-stopped \
+          --read-only --cap-drop ALL --security-opt no-new-privileges \
+          --memory 64m --pids-limit 48 --cpus .5 --log-opt max-size=1m --log-opt max-file=2 \
+          -v {{ root }}/config:/config:ro {{ image_tag }}
+      when: current.stdout != image_tag or credentials.changed
+    - name: Check web and MQTT loopback listeners
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 12
+      loop: [18440, 18441]
+    - name: Stage isolated proxy locations
+      ansible.builtin.copy:
+        src: routes.conf
+        dest: "{{ root }}/routes.conf"
+        mode: "0644"
+    - name: Validate, back up and reload the existing file bind mount in place
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        from pathlib import Path
+        import subprocess
+        import shutil
+        path = Path("/opt/nginx/nginx.conf")
+        routes = Path("{{ root }}/routes.conf").read_text()
+        old = path.read_text()
+        start = "        # BEGIN lab-agitator"
+        end = "        # END lab-agitator\n"
+        marker = "        location / {"
+        if start in old:
+            assert old.count(start) == old.count(end) == 1
+            new = old[:old.index(start)] + routes + old[old.index(end)+len(end):]
+        else:
+            assert old.count(marker) == 1 and "/agitator" not in old
+            new = old.replace(marker, routes + marker)
+        if new != old:
+            backup = Path("{{ root }}/nginx.before")
+            if not backup.exists():
+                shutil.copy2(path,backup)
+            try:
+                path.write_text(new)
+                subprocess.run(["docker","exec","nginx","nginx","-t"],check=True)
+                subprocess.run(["docker","exec","nginx","nginx","-s","reload"],check=True)
+            except Exception:
+                path.write_text(old)
+                raise
+            print("reloaded")
+        PY
+      register: proxy
+      changed_when: "'reloaded' in proxy.stdout"
