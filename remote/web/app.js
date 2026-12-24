@@ -123,11 +123,122 @@ async function listDevices(){
 }
 $('browsers').onclick=()=>{$('devices').showModal();listDevices()};
 $('closeDevices').onclick=()=>$('devices').close();
-$('rpm').oninput=$('time').oninput=()=>{dirty=true};
+// Edits stay local until Start or Apply. Work in integer tenths and seconds.
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+const pad=n=>String(n).padStart(2,'0');
+const wheels=[...document.querySelectorAll('.roller')];
+function readSpeed(){
+ const raw=$('rpm').value.trim().replace(',','.').replace('−','-');
+ return /^[+-]?\d{1,2}(?:\.\d)?$/.test(raw)?Math.round(Number(raw)*10):null;
+}
+function displaySpeed(n){
+ $('speedRange').value=n;
+ $('speedRange').setAttribute('aria-valuetext',rpmString(n)+' об/мин');
+ const p=50+50*n/999;
+ $('speedRange').style.setProperty('--from',Math.min(p,50)+'%');
+ $('speedRange').style.setProperty('--to',Math.max(p,50)+'%');
+ $('less').disabled=n<=-999;
+ $('more').disabled=n>=999;
+}
+function writeSpeed(n){
+ n=clamp(n,-999,999);
+ $('rpm').value=(n/10).toFixed(1).replace('.',',');
+ displaySpeed(n);
+}
+function editSpeed(n){dirty=true;writeSpeed(n)}
+$('rpm').onfocus=e=>e.target.select();
+$('rpm').oninput=()=>{dirty=true;const n=readSpeed();if(n!==null)displaySpeed(n)};
+$('rpm').onblur=()=>{const n=readSpeed();if(n!==null)writeSpeed(n)};
+$('rpm').onkeydown=e=>{
+ if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+  e.preventDefault();editSpeed((readSpeed()??0)+(e.key==='ArrowUp'?1:-1));
+ }
+};
+$('speedRange').oninput=e=>editSpeed(Number(e.target.value));
+$('less').onclick=()=>editSpeed((readSpeed()??0)-1);
+$('more').onclick=()=>editSpeed((readSpeed()??0)+1);
+$('reverse').onclick=()=>editSpeed(-(readSpeed()??0));
+$('zeroSpeed').onclick=()=>editSpeed(0);
+function readTime(){
+ let total=0;
+ for(const wheel of wheels){
+  const v=wheel.querySelector('input').value;
+  if(!/^\d{1,2}$/.test(v)||Number(v)>Number(wheel.dataset.max))return null;
+  total=total*60+Number(v);
+ }
+ return total;
+}
+function showTime(){
+ for(const wheel of wheels){
+  const v=Number(wheel.querySelector('input').value),count=Number(wheel.dataset.max)+1;
+  for(const button of wheel.querySelectorAll('button')){
+   button.textContent=pad((v+Number(button.dataset.step)+count)%count);
+  }
+ }
+ const value=readTime();
+ $('duration').textContent=value===null?'Проверьте время':value?timeString(value):'Без таймера';
+ $('timeNote').textContent=value===0?'При 00:00:00 мешалка работает без таймера.':'Изменение времени запускает отсчёт заново.';
+}
+function writeTime(seconds){
+ timeString(seconds).split(':').forEach((value,i)=>wheels[i].querySelector('input').value=value);
+ showTime();
+}
+for(const button of document.querySelectorAll('[data-add]')){
+ button.onclick=()=>{
+  const delta=Number(button.dataset.add);
+  dirty=true;
+  writeTime(delta?Math.min(359999,(readTime()??0)+delta):0);
+ };
+}
+for(const wheel of wheels){
+ const dial=wheel.querySelector('.dial'),field=wheel.querySelector('input');
+ const count=Number(wheel.dataset.max)+1;
+ function move(delta){
+  const base=Number(field.value)||0;
+  field.value=pad(((base+delta)%count+count)%count);
+  dirty=true;showTime();
+ }
+ field.onfocus=()=>field.select();
+ field.oninput=()=>{field.value=field.value.replace(/\D/g,'');dirty=true;showTime()};
+ field.onblur=()=>{if(field.value&&Number(field.value)<count)field.value=pad(Number(field.value));showTime()};
+ field.onkeydown=e=>{
+  if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
+  e.preventDefault();move(e.key==='ArrowUp'?1:-1);
+ };
+ dial.addEventListener('wheel',e=>{
+  if(!e.deltaY)return;
+  e.preventDefault();move(Math.sign(e.deltaY));
+ },{passive:false});
+ let drag=null,skipClick=false;
+ dial.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  skipClick=false;
+  e.target.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,y:e.clientY,steps:0};
+ });
+ dial.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return;
+  const steps=Math.trunc((drag.y-e.clientY)/19);
+  if(steps===drag.steps)return;
+  e.preventDefault();
+  if(!skipClick){
+   if(document.activeElement===field)field.blur();
+   skipClick=true;
+  }
+  move(steps-drag.steps);drag.steps=steps;
+ });
+ const release=()=>{drag=null};
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])dial.addEventListener(event,release);
+ dial.addEventListener('click',e=>{
+  if(skipClick&&e.detail){e.preventDefault();skipClick=false;return}
+  if(e.target.dataset.step)move(Number(e.target.dataset.step));
+ });
+}
 function reset(){
  if(!current)return;
- $('rpm').value=(current.rpm_tenths/10).toFixed(1).replace('.',',');
- $('time').value=timeString(current.duration_s); dirty=false;
+ writeSpeed(current.rpm_tenths);
+ writeTime(current.duration_s);
+ dirty=false;
 }
 $('revert').onclick=reset;
 function buttons(){
@@ -148,7 +259,8 @@ function draw(data){
  $('status').dataset.live=online?'yes':'no';
  $('age').textContent=s?(link?'Bluetooth · ':'Сервер · ')+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
  if(s){
-  if(current?.boot!==s.boot){dirty=false;waiting=null}
+  const reboot=current?.boot!==s.boot;
+  if(reboot){dirty=false;waiting=null}
   current=s;
   $('speed').textContent=rpmString(s.rpm_tenths);
   $('timerLabel').textContent=!s.duration_s?'Прошло':s.state==='stopped'?'Длительность':'Осталось';
@@ -156,7 +268,7 @@ function draw(data){
   $('progress').value=s.duration_s?s.interval_elapsed_ms/(1000*s.duration_s):0;
   $('probe').textContent=s.temp_c==null?'Нет датчика':s.temp_c.toFixed(1).replace('.',',')+' °C';
   $('run').textContent='Запуск '+s.run+' · '+s.presets+'/10 программ';
-  if(!dirty)reset();
+  if(!dirty&&(reboot||!document.activeElement?.matches('#rpm,.dial input')))reset();
   (s.slots||[]).forEach((v,i)=>{
     const text='P'+(i+1)+'   '+(v?rpmString(v[0])+' об/мин   '+timeString(v[1]):'Свободно');
     if(!$('slots').options[i])$('slots').add(new Option(text,i+1));
@@ -193,20 +305,16 @@ async function poll(){
 function prepare(action){
  if(!online||!current)return;
  const body={action,boot:current.boot,revision:current.revision};
- if(action==='pause'||action==='stop')return send(body);
- let detail='';
- if(action==='set'||action==='start'){
-  const raw=$('rpm').value.trim().replace(',','.').replace('−','-'),speed=Number(raw),time=$('time').value;
-  if(!/^[+-]?\d{1,2}(?:\.\d)?$/.test(raw)||!/^\d\d:[0-5]\d:[0-5]\d$/.test(time))return notify('Введите скорость от −99,9 до 99,9 об/мин и время в формате чч:мм:сс.');
-  body.rpm=Math.round(speed*10);body.seconds=time.split(':').reduce((n,i)=>n*60+Number(i),0);
+ if(action==='start'||action==='set'){
+  body.rpm=readSpeed();
+  body.seconds=readTime();
+  if(body.rpm===null||body.seconds===null)return notify('Задайте скорость от −99,9 до 99,9 об/мин и время до 99:59:59.');
   if(action==='start'&&!body.rpm)return notify('Для пуска задайте ненулевую скорость.');
-  detail=rpmString(body.rpm)+' об/мин · '+(body.seconds?time:'без таймера')+'. ';
- }else if(action==='load'||action==='save'){
-  body.slot=Number($('slots').value);
-  detail=action==='save'?'Записать текущие параметры мешалки в P'+body.slot+' с заменой программы. Несохранённые правки формы не войдут в программу.':'Остановить мешалку и загрузить P'+body.slot+'. ';
- }else if(action==='resume')detail='Продолжить со скоростью '+rpmString(current.rpm_tenths)+' об/мин. ';
- if(['resume','start'].includes(action)||(action==='set'&&current.state==='playing'))detail+='Убедитесь, что зона вращения свободна. При потере связи работа продолжится.';
- $('question').textContent=({load:'Загрузить программу?',save:'Сохранить программу?',resume:'Продолжить вращение?',start:'Запустить мешалку?',set:'Применить параметры?'})[action];
+ }
+ if(action!=='load'&&action!=='save')return send(body);
+ body.slot=Number($('slots').value);
+ const detail=action==='save'?'Записать текущие параметры мешалки в P'+body.slot+' с заменой программы. Несохранённые правки формы не войдут в программу.':'Остановить мешалку и загрузить P'+body.slot+'.';
+ $('question').textContent=action==='load'?'Загрузить программу?':'Сохранить программу?';
  $('details').textContent=detail;confirming=body;$('check').returnValue='cancel';$('check').showModal();
 }
 $('check').onclose=()=>{if(confirming&&$('check').returnValue==='yes')send(confirming);confirming=null};
@@ -237,7 +345,8 @@ function resetTransport(){
  $('check').close();buttons();
  $('status').textContent='Подключение';$('status').dataset.live='no';
  $('age').textContent='';
- $('direct').textContent=link?'Отключить Bluetooth':'Управление по Bluetooth';
+ $('directLabel').textContent=link?'Отключить':'Bluetooth';
+ $('direct').setAttribute('aria-label',link?'Отключить Bluetooth':'Управление по Bluetooth');
  $('direct').classList.toggle('connected',!!link);
 }
 function enqueue(connection,work){

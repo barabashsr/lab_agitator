@@ -33,8 +33,10 @@
 <div id="deviceList"></div><p id="deviceError" role="alert"></p>
 </dialog>
 <div id="panel" hidden>
-<button id="direct" type="button">Управление по Bluetooth</button>
-<button id="wifi" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>Настройка Wi-Fi<span>Bluetooth</span></button>
+<div class="grid connections">
+<button id="direct" type="button" aria-label="Управление по Bluetooth"><svg width="17" height="20" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l12 12-6 4V2l6 4L4 18"/></svg><span id="directLabel">Bluetooth</span></button>
+<button id="wifi" type="button"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>Настройка Wi-Fi</button>
+</div>
 <section class="instrument">
 <div class="split"><strong id="status">Подключение</strong><small id="age"></small></div>
 <div class="grid readouts">
@@ -44,14 +46,58 @@
 <progress id="progress" max="1" value="0"></progress>
 <div class="split"><span id="probe">Нет датчика</span><span id="run">Нет данных</span></div>
 </section>
-<p id="message" role="status">Ожидание связи с мешалкой</p>
 <div class="grid controls"><button id="toggle" class="primary" disabled>Пуск</button><button id="stop" disabled>Стоп и сброс</button></div>
-<section><div class="split"><h2>Параметры</h2><button class="link" id="revert">Отменить правки</button></div>
-<div class="grid">
-<label>Скорость, об/мин<input type="text" maxlength="6" autocomplete="off" spellcheck="false" id="rpm" required></label>
-<label>Время · чч:мм:сс<input id="time" type="text" maxlength="8" placeholder="00:00:00" required></label>
+<p id="message" role="status">Ожидание связи с мешалкой</p>
+<section class="settings">
+<div class="split"><h2>Параметры</h2><button class="link" id="revert">Отменить правки</button></div>
+<div class="split rpmRow">
+<label for="rpm">Скорость<small>об/мин</small></label>
+<div class="stepper">
+<button type="button" id="less" aria-label="Уменьшить на 0,1 об/мин">−</button>
+<input type="text" inputmode="decimal" maxlength="6" autocomplete="off" spellcheck="false" id="rpm" required>
+<button type="button" id="more" aria-label="Увеличить на 0,1 об/мин">+</button>
 </div>
-<p>Минус меняет направление. При 00:00:00 мешалка работает без таймера. Изменение времени запускает отсчёт заново.</p>
+</div>
+<input type="range" id="speedRange" aria-label="Скорость и направление" min="-999" max="999" step="1" value="0">
+<div class="scale" aria-hidden="true"><span>−99,9</span><span>0</span><span>+99,9</span></div>
+<div class="grid speedActions">
+<button type="button" id="reverse">⇄ Реверс</button>
+<button type="button" id="zeroSpeed">Обнулить</button>
+</div>
+<div class="split timerRow"><h3>Таймер</h3><span id="duration" aria-live="polite">Без таймера</span></div>
+<div class="rollers" role="group" aria-label="Длительность">
+<div class="roller" data-max="99">
+<label for="hours">Часы</label>
+<div class="dial">
+<button type="button" data-step="-1" aria-label="На час меньше" tabindex="-1"></button>
+<input id="hours" type="text" inputmode="numeric" autocomplete="off" maxlength="2" required>
+<button type="button" data-step="1" aria-label="На час больше" tabindex="-1"></button>
+</div>
+</div>
+<div class="roller" data-max="59">
+<label for="minutes">Минуты</label>
+<div class="dial">
+<button type="button" data-step="-1" aria-label="На минуту меньше" tabindex="-1"></button>
+<input id="minutes" type="text" inputmode="numeric" autocomplete="off" maxlength="2" required>
+<button type="button" data-step="1" aria-label="На минуту больше" tabindex="-1"></button>
+</div>
+</div>
+<div class="roller" data-max="59">
+<label for="seconds">Секунды</label>
+<div class="dial">
+<button type="button" data-step="-1" aria-label="На секунду меньше" tabindex="-1"></button>
+<input id="seconds" type="text" inputmode="numeric" autocomplete="off" maxlength="2" required>
+<button type="button" data-step="1" aria-label="На секунду больше" tabindex="-1"></button>
+</div>
+</div>
+</div>
+<div class="shortcuts">
+<button type="button" data-add="60">+1 мин</button>
+<button type="button" data-add="300">+5 мин</button>
+<button type="button" data-add="3600">+1 ч</button>
+<button type="button" data-add="0" aria-label="Без таймера">∞</button>
+</div>
+<p id="timeNote">Изменение времени запускает отсчёт заново.</p>
 <button id="set" disabled>Применить</button></section>
 <section>
 <h2>Программы</h2>

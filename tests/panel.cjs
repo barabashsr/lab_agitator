@@ -14,7 +14,7 @@ const service=require('node:child_process').spawn(path.resolve(process.argv[2]),
 process.on('exit',()=>{service.kill();fs.rmSync(dir,{recursive:true,force:true})});
 (async()=>{
 const browser=await chromium.launch({headless:true,timeout:12000});
-const page=await browser.newPage({viewport:{width:390,height:844}});
+const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
 page.on('pageerror',e=>console.error(e.message));
 let c;try {
  assert.equal(service.exitCode,null);
@@ -194,17 +194,45 @@ let c;try {
  console.log('Online OLED code, independent browser cookies, persistence and revocation passed.');
  async function click(id,confirm){
   const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
+  else assert.equal(await page.locator('#check').isVisible(),false,id+' must use one tap');
   for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Команда выполнена'),null,{timeout:6500})
  }
  async function exercise(){
-  await page.fill('#rpm','0,3');await page.fill('#time','00:00:10');
-  await click('toggle',true);assert.equal(s.rpm_tenths,3);
+  await page.fill('#rpm','0,3');
+  await page.click('#less');assert.equal(await page.inputValue('#rpm'),'0,2');
+  await page.click('#more');await page.click('#reverse');assert.equal(await page.inputValue('#rpm'),'-0,3');
+  await page.click('#zeroSpeed');assert.equal(await page.inputValue('#speedRange'),'0');
+  await page.focus('#speedRange');
+  for(let i=0;i<3;i++)await page.keyboard.press('ArrowRight');
+  await page.click('button[data-add="0"]');await page.click('button[data-add="300"]');
+  assert.equal(await page.inputValue('#minutes'),'05');
+  await page.click('button[data-add="0"]');
+  const field=page.locator('#seconds');
+  await field.scrollIntoViewIfNeeded();
+  const box=await field.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.down();
+  await page.mouse.move(x,y-46,{steps:10});await page.mouse.up();
+  assert.equal(await field.inputValue(),'02');
+  const touch=await page.context().newCDPSession(page);
+  for(const [type,offset] of [['touchStart',0],['touchMove',20],['touchMove',45],['touchEnd',0]]){
+   await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y:y+offset}]});
+  }
+  await touch.detach();
+  assert.equal(await field.inputValue(),'00');
+  await page.click('.roller:first-child button[data-step="-1"]');
+  assert.equal(await page.inputValue('#hours'),'99');
+  await page.click('.roller:first-child button[data-step="1"]');
+  await page.fill('#seconds','09');await page.click('.roller:last-child button[data-step="1"]');
+  await page.waitForTimeout(1100);
+  assert.equal(await page.inputValue('#seconds'),'10');
+  assert.equal(messages,0);
+  await click('toggle',false);assert.equal(s.rpm_tenths,3);assert.equal(s.duration_s,10);
   await click('toggle',false);assert.equal(s.state,'paused');
-  await click('toggle',true);assert.equal(s.state,'playing');
+  await click('toggle',false);assert.equal(s.state,'playing');
   await click('stop',false); assert.equal(s.state,'stopped');
   await page.selectOption('#slots','10');await click('save',true);
   await page.selectOption('#slots','1');await click('load',true);
-  await page.fill('#rpm','0.5');await click('set',true);assert.equal(s.rpm_tenths,5);
+  await page.fill('#rpm','0.5');await click('set',false);assert.equal(s.rpm_tenths,5);
   assert.equal(messages,7);
  }
  await exercise();
