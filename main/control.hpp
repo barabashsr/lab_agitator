@@ -127,7 +127,9 @@ struct Button {
     enum Event {None, Down, Click, Hold};
     bool raw=true, down=true, consumed=true;
     int64_t since=0, pressed=0;
-    void cancel() { consumed=true; }
+    // Discard a press even if it is still within the debounce interval.
+    // Require a stable release before accepting another press.
+    void requireRelease() { *this=Button{}; }
     Event update(bool low,int64_t now) {
         if(low!=raw) {raw=low; since=now;}
         if(raw!=down && now-since>=20) {

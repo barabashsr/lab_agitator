@@ -43,7 +43,7 @@ If the USB port cannot open, close serial monitors and check the port with `pyth
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
 | [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
 
-The main loop polls inputs about every millisecond. Button edges require 20 ms stability. A held button at boot must be released before use. The encoder expects four quadrature transitions per detent. Change edgesPerClick to 2 for a two-edge model. Adjust encoderSign or cwHigh if the physical directions are reversed.
+The main loop polls inputs about every millisecond. Button edges require 20 ms stability. Both buttons must be released after boot, timeout, loss of display or a controller watchdog stop. This prevents a Stop press near expiry from starting another run when it finishes debouncing. The encoder expects four quadrature transitions per detent. Change edgesPerClick to 2 for a two-edge model. Adjust encoderSign or cwHigh if the physical directions are reversed.
 
 The display uses I²C0 at 400 kHz and probes 0x3C then 0x3D. A separate task receives the latest frame through a one-entry queue about every 60 ms. Failed transfers clear the online flag, stop the run and trigger retries. A responding address alone cannot identify the panel or prove it is visible. If shifted, verify the controller and columnOffset. The photographed SSD1309 is the target. The older yarobot_control_unit boot example uses SSD1306 at 0x3C and its S3 pin assignments do not apply. The 1.3-inch SH1106 alternative is unverified and has no dedicated profile.
 

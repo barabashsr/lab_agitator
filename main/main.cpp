@@ -175,11 +175,16 @@ extern "C" void app_main() {
         auto click=push.update(low(cfg::push),now);
         int delta=encoder.update(readEncoder());
         if(!online.load() || expired || ended) {
-            ui.stop(); push.cancel(); expired=false;
+            ui.stop();
+            start.requireRelease();
+            push.requireRelease();
+            encoder.sum=0;
+            expired=false;
         } else if(button==Button::Down) {
-            push.cancel();
+            push.requireRelease();
+            bool starting=ui.state==Stopped && ui.menu==Home;
             ui.startStop();
-            if(!ui.value.speed) {notice="SET RPM"; until=now+900;}
+            if(starting && !ui.value.speed) {notice="SET RPM"; until=now+900;}
         } else if(click==Button::Hold) ui.reset();
         else if(click==Button::Click) ui.press();
         else if(delta && !push.down) ui.turn(delta,now);

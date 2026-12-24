@@ -45,6 +45,17 @@ int main() {
     b.update(true,2200); assert(b.update(true,2220)==Button::Down);
     assert(b.update(true,4219)==Button::None && b.update(true,4220)==Button::Hold);
     b.update(false,4230);assert(b.update(false,4250)==Button::None);
+    // Press Stop just before timeout. Finishing debounce must never restart it.
+    assert(b.update(true,5000)==Button::None);
+    b.requireRelease();
+    assert(b.update(true,5020)==Button::None);
+    assert(b.update(true,7050)==Button::None);
+    b.update(false,7100); b.update(true,7110); // bouncing release
+    assert(b.update(true,7140)==Button::None);
+    b.update(false,7200); assert(b.update(false,7220)==Button::None);
+    b.update(true,7300); assert(b.update(true,7320)==Button::Down);
+    b.requireRelease(); // display went offline with encoder pressed
+    b.update(false,7330); assert(b.update(false,7350)==Button::None);
     Encoder e{0};
     int clicks=0;
     for(int ab:{2,0,2,3,1,0}) clicks+=e.update(ab);
