@@ -494,3 +494,14 @@ $('join').onclick=()=>networkAction(false);
 
 if(!navigator.bluetooth)$('nearHint').textContent='Для настройки Bluetooth откройте страницу в Chrome на Android. Здесь можно подключиться через интернет.';
 back();discover();setInterval(discover,4000);
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{});
+window.addEventListener('beforeinstallprompt',event=>{
+ event.preventDefault();
+ $('install').hidden=false;
+ $('install').onclick=async()=>{
+  $('install').hidden=true;
+  await event.prompt();
+ };
+});
+window.addEventListener('appinstalled',()=>{$('install').hidden=true});

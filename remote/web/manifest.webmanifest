@@ -1,0 +1,17 @@
+{
+  "id": "/agitator/",
+  "name": "Мешалка 01",
+  "short_name": "Мешалка",
+  "description": "Управление лабораторной мешалкой через Bluetooth или интернет",
+  "lang": "ru",
+  "start_url": "/agitator/",
+  "scope": "/agitator/",
+  "display": "standalone",
+  "background_color": "#111a24",
+  "theme_color": "#111a24",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

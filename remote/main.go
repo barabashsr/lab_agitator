@@ -245,7 +245,12 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name == "/" {
 		name = "/index.html"
 	}
-	if r.Method != "GET" && r.Method != "HEAD" || (name != "/index.html" && name != "/app.js" && name != "/style.css") {
+	mime, ok := map[string]string{
+		"/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript", "/style.css": "text/css",
+		"/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript",
+		"/icon-192.png": "image/png", "/icon-512.png": "image/png", "/maskable-512.png": "image/png",
+	}[name]
+	if !ok || (r.Method != "GET" && r.Method != "HEAD") {
 		http.NotFound(w, r)
 		return
 	}
@@ -254,7 +259,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", map[string]string{"/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript", "/style.css": "text/css"}[name])
+	w.Header().Set("Content-Type", mime)
 	w.Write(data)
 }
 func readHash(path string) []byte {
