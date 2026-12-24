@@ -1,25 +1,23 @@
 # Agitator 01 • remote panel
 
-Open [the Russian control panel](https://frigate.polzaoil.ru:5443/agitator/) on a phone or laptop. Pair each browser once with a fresh three-digit code from the OLED. The phone needs internet access to load the page and authorize a new connection. The agitator can work without Wi-Fi using [direct Bluetooth control](#control-over-bluetooth).
+Open [the Russian control panel](https://lab.polzaoil.ru:5443/agitator/) on a phone or laptop. Pair each browser once with a fresh three-digit code from the OLED. The phone needs internet access to load the page and authorize a new connection. The agitator can work without Wi-Fi using [direct Bluetooth control](#control-over-bluetooth).
 
 **Every paired browser can start motion.** Give codes only to trusted operators. There is no guard sensor, motor power feedback or shaft encoder. The panel reports commanded speed. A4988 EN is grounded, so a stopped motor may still have winding current. Keep the rotating area guarded and use a local power cutoff. Only test with VMOT off during setup.
 
 ## Install on Android
 
-1. Paste `https://frigate.polzaoil.ru:5443/agitator/` into a normal Chrome tab. Refresh the page if it was already open. Use the same Chrome profile as your paired phone.
-2. Tap **Установить «Мешалка»** if available. Otherwise open Chrome's three-dot menu and look for the home screen or installation options. Check that the name is **Мешалка 01** or **Мешалка** before installing. [Android installation help](https://support.google.com/chrome/answer/9658361?hl=en&co=GENIE.Platform%3DAndroid)
-3. If Chrome only offers Frigate, use **Create shortcut** for this exact address and name it **Мешалка**. The shortcut may open in a Chrome tab. [Chrome shortcut instructions](https://support.google.com/chrome/answer/15085120?hl=en&co=GENIE.Platform%3DAndroid)
+1. In a normal Chrome tab, open [Мешалка on the dedicated lab address](https://lab.polzaoil.ru:5443/agitator/). Check that the host is **lab.polzaoil.ru**. Keep the port **5443**.
+2. On the first visit, pair this browser on the new host using the OLED code. [Online pairing](#pair-online) works without changing Wi-Fi. Previously authorized sessions stay on the old host.
+3. Tap **Установить «Мешалка»**, or use Chrome’s menu → **Добавить на главный экран** → **Установить**. Check the name **Мешалка 01**. No need to remove Frigate. [Chrome installation guide](https://support.google.com/chrome/answer/9658361?hl=en&co=GENIE.Platform%3DAndroid)
 
-The panel has its own [manifest ID](https://developer.chrome.com/docs/capabilities/pwa-manifest-id), launch URL, icons and worker scoped to `/agitator/`. Frigate's scope starts at `/`. Chrome may hide the inner app's install prompt or open links in Frigate when Frigate was installed first. A separate HTTPS origin, for example another port on this host, would eliminate this overlap. [Google's guidance on multiple web apps](https://web.dev/articles/building-multiple-pwas-on-the-same-domain)
-
-Both apps share an origin. Only grant access to users you trust. Opening the panel still requires a network connection. Its worker shows a connection warning if the page cannot load and never stores or replays commands.
+The [previous Frigate-hosted path](https://frigate.polzaoil.ru:5443/agitator/) stays available for existing operators. Its URL falls inside Frigate’s root scope, so Android could open Frigate instead of offering a second installation. The lab hostname gives the panel a separate [origin](https://web.dev/articles/building-multiple-pwas-on-the-same-domain), service worker, permissions and host-only session cookies. Its manifest ID, launch URL and scope use `/agitator/`. The worker shows a connection warning if the page cannot load and never stores or replays commands.
 
 ## Pair an Android phone
 
 The controller tries the last verified Wi-Fi network immediately. When a saved network exists it gives the station up to 3.5 seconds to associate, then waits 250 ms before starting Bluetooth. Bluetooth remains available at all times, even after a failed Wi-Fi attempt. Only one phone can hold the Bluetooth connection at a time. Multiple paired browsers can use the online panel simultaneously.
 
 1. With VMOT off and the agitator stopped on the main screen outside the editors, enable Bluetooth and allow nearby device access for Chrome.
-2. Open [the panel](https://frigate.polzaoil.ru:5443/agitator/) in **Chrome on Android**. Use mobile data if necessary. Refresh an older panel. If you already see the controls, your browser is paired.
+2. Open [the panel](https://lab.polzaoil.ru:5443/agitator/) in **Chrome on Android**. Use mobile data if necessary. Refresh an older panel. If you already see the controls, your browser is paired.
 3. Choose **Через Bluetooth** and select **Agitator 01**. Enter the three digits from the OLED on the phone, including any leading zeroes. Tap **Подключить браузер**. The code expires after two minutes or one guess. The controller limits Bluetooth pairing to three proof requests in ten minutes. Existing paired sessions are independent of this limit.
 
 ## Control over Bluetooth
@@ -42,7 +40,7 @@ If the scan lists a network but joining times out, check the signal as measured 
 ## Pair online
 
 1. Leave the controller **STOPPED** on its main screen, outside any editor or menu. End a paused run before requesting a code.
-2. On the new phone or laptop open [the panel](https://frigate.polzaoil.ru:5443/agitator/) and tap **Через интернет**. The browser can be on another network. The device shows the three digits automatically. No Bluetooth or encoder action is needed.
+2. On the new phone or laptop open [the panel](https://lab.polzaoil.ru:5443/agitator/) and tap **Через интернет**. The browser can be on another network. The device shows the three digits automatically. No Bluetooth or encoder action is needed.
 3. Enter the digits in the requesting browser promptly. They are valid for just under two minutes and one guess. If the person pairing is remote, verify that they just requested the code before giving it to them privately. **Every paired browser can start motion and revoke other browsers.** A code appearing unexpectedly can be dismissed with an encoder click. A press of Start/Stop during pairing also dismisses the screen and consumes the press.
 
 Only one automatic request is active at a time. An authenticated control operation can dismiss this screen. The panel limits automatic requests to three per ten minutes until a successful pairing. After three wrong automatic guesses, use local Bluetooth or the manual method to pair successfully. The limits are held in memory and reset on service restart.
@@ -62,10 +60,10 @@ An existing Bluetooth connection checks access every 20 seconds when the server 
 On a server connection, tap **Wi-Fi · Связь** below the readouts to check signal, uptime, last reset, Wi-Fi disconnects, MQTT connection count, published and confirmed sequences and local publish errors. A missing OLED gives **Нет экрана** even with working telemetry. See the [dropout checklist](mqtt-control.md#investigate-a-dropout).
 
 - **Пуск**, **Пауза**, **Продолжить** and **Стоп и сброс** send commands with one tap over either connection. **Пуск** starts with the speed and duration in the editor. Starting and resuming require a nonzero speed.
-- The slider covers −99.9 to +99.9 RPM. Use **−** and **+** for 0.1 RPM steps, **Реверс** to change the sign or **Обнулить** for zero. The ± buttons zoom the slider to a 5 RPM window. **Вся шкала** restores the full range. **Точно · 0,1** zooms around the current value. Switching scales alone sends nothing. You can also type a value.
+- The slider covers −150.0 to +150.0 RPM. Use **−** and **+** for 0.1 RPM steps, **Реверс** to change the sign or **Обнулить** for zero. The ± buttons zoom the slider to a 5 RPM window. **Вся шкала** restores the full range. **Точно · 0,1** zooms around the current value. Switching scales alone sends nothing. You can also type a value.
 - Swipe each timer column vertically, tap a neighbouring number or type two digits. Hours wrap at 99, minutes and seconds at 59, independently. The shortcuts add one minute, five minutes or one hour, up to 99:59:59. **∞** sets 00:00:00 for continuous operation.
 - **Edits take effect automatically**, including during a run. Release the slider or roller to send the final value. Confirm typing with Enter or leave the field. The speed field accepts a decimal comma or point. A 200 ms delay groups quick taps. Watch the top readouts for the device response. A stopped agitator stays stopped when you edit a setting.
-- **Пауза** freezes the run. **Продолжить** uses the actual device setting. **Стоп и сброс** stops pulses and restores the full interval. A local press, timeout, watchdog or loss of the OLED still takes precedence.
+- **Пауза** freezes the run. **Продолжить** uses the actual device setting. **Стоп и сброс** restores the full interval and starts a controlled stop. **Торможение** indicates that pulses are still slowing to zero. At 150 RPM allow about 7.5 seconds. **Привод** shows the ramped speed command. The speed editor retains the setpoint. A timed run starts braking before the deadline. A local press, timeout, watchdog or loss of the OLED still takes precedence.
 - Speed zero leaves the timer advancing in PLAY. Changing duration restarts interval progress. The browser keeps only the latest finished edit while a previous update awaits acknowledgement. Stop cancels unsent changes. Lost contact, a failed command or a change of connection discards them too.
 - **Загрузить** stops any current run and restores the chosen slot. **Сохранить** stores the device settings in P1–P10, replacing that slot. Wait for edited values to reach the controller first. Both operations still ask for confirmation.
 - Check for controller confirmation. A timeout is indeterminate. Inspect the panel before retrying. While the local operator is editing or using a menu, finish that action before sending a new configuration or start.
@@ -75,7 +73,7 @@ For a first supervised check with VMOT off, compare the OLED with the web panel.
 
 ## Server and device profiles
 
-The deployed service is a standalone Go container named `lab-agitator` on `vidsrv`. It keeps only the last observation in RAM. The existing Nginx TLS listener proxies `/agitator/` to loopback 18440 and the exact `/agitator/mqtt` WebSocket path to loopback 18441. Neither listener binds to a public interface. No new forwarded ports, Frigate database access or Frigate API credentials are required. The ESP32 validates the server certificate with the ESP-IDF root bundle and authenticates over WSS. The server holds a device credential verifier and a separate, device-specific pairing secret. Nginx forwards only the two agitator cookies to the web service. POST requests require a custom header, JSON and the [Go cross-origin check](https://pkg.go.dev/net/http#CrossOriginProtection). The anonymous landing page exposes connectivity, never measurements. Other apps served under the same HTTPS origin must be trusted. A URL path alone provides no same-origin isolation.
+The deployed service is a standalone Go container named `lab-agitator` on `vidsrv`. It keeps only the last observation in RAM. The router forwards TCP 5443 to the existing video server. [The lab virtual host](../remote/lab.conf) serves only the panel and HTTPS API, redirecting `/` to `/agitator/`. Frigate stays on its original host. [The original routes](../remote/routes.conf) keep all previously paired browsers working. Only the original host serves controller MQTT. The existing Nginx TLS listener proxies `/agitator/` to loopback 18440 and the exact `/agitator/mqtt` WebSocket path to loopback 18441. Neither listener binds to a public interface. No new forwarded ports, Frigate database access or Frigate API credentials are required. The ESP32 validates the server certificate with the ESP-IDF root bundle and authenticates over WSS. The server holds a device credential verifier and a separate, device-specific pairing secret. Nginx forwards only the two agitator cookies to the web service. POST requests require a custom header, JSON and the [Go cross-origin check](https://pkg.go.dev/net/http#CrossOriginProtection). The anonymous landing page exposes connectivity, never measurements. Other apps served under the same HTTPS origin must be trusted. A URL path alone provides no same-origin isolation.
 
 The app persists keyed session digests and browser metadata in `/opt/lab-agitator/data/sessions.json`. Codes, pending requests and telemetry are volatile. Online codes come only from the authenticated board over the non-retained `pair` MQTT topic. The service clears them on disconnect, cancellation, timeout or use. A matching `paired` message on the command channel dismisses the display. Pairing never issues a motor operation.
 
@@ -102,14 +100,25 @@ python tools/remote_profile.py
 
 The last command creates missing keys under `~/.config/lab/agitator-01/` with owner-only permissions and prepares a temporary profile. Back them up securely. When replacing the board or changing its key, verify the USB port, close the monitor and disconnect motor power. Run `python tools/remote_profile.py --port /dev/cu.usbmodem1101`. The tool checks the flash layout, writes only `labnet`, verifies it and reboots. Wi-Fi credentials live in the `agitator/station` NVS record and the remote device key and setup key in `labnet`. Flash storage is plaintext. The old `wifi_paired` flag permits fallback to an existing verified ESP-IDF station profile until a new one is saved. Clearing `labnet` via [the USB tool](mqtt.md#provision-once-the-lab-is-ready) disables network operation but leaves station settings and presets on flash.
 
-Build on an ARM64 Mac with Go 1.25 or newer, Docker and Ansible. The playbook uses the existing inventory for connection details and checks the target host. It touches only this app and a marked block in the existing Nginx configuration. Nginx configuration validation precedes a graceful reload. The pre-install backup is `/opt/lab-agitator/nginx.before`. If a separate server deployment regenerates Nginx, reapply this playbook.
+For the dedicated browser origin, point the `lab.polzaoil.ru` A record at the same public address as `frigate.polzaoil.ru`. On vidsrv, use the existing protected acme.sh installation, Yandex 360 DNS integration and renewal cron. Allow 20 minutes for the DNS challenge. Authoritative responses were still inconsistent after ten minutes on the first issue. Install the certificate in the directory already mounted by Nginx. The deploy playbook adds the lab virtual host when this certificate is present. These commands run on the server as root.
+
+```bash
+cd /root/.acme.sh
+./acme.sh --issue --server letsencrypt --dns dns_yandex360 --dnssleep 1200 --keylength ec-256 -d lab.polzaoil.ru
+./acme.sh --install-cert -d lab.polzaoil.ru --ecc \
+  --key-file /opt/nginx/certs/lab.polzaoil.ru.key \
+  --fullchain-file /opt/nginx/certs/lab.polzaoil.ru.fullchain.cer \
+  --reloadcmd 'docker exec nginx nginx -t && docker exec nginx nginx -s reload'
+```
+
+Build on an ARM64 Mac with Go 1.25 or newer, Docker and Ansible. The playbook uses the existing inventory for connection details and checks the target host. It touches only this app and two marked blocks in the existing Nginx configuration. Nginx configuration validation precedes a graceful reload. The pre-install backup is `/opt/lab-agitator/nginx.before`. If a separate server deployment regenerates Nginx, reapply this playbook.
 
 ```bash
 ./remote/package.sh
 ansible-playbook -i ../security_bot/video-server/ansible/inventory/hosts.yml remote/deploy.yml
 ```
 
-The Mac keeps `operator.txt` as an offline seed for compatibility with the original USB profile. The provisioning tool derives `pairing.hex` from it. Only `pairing.hex` and `device.sha256` go into the private server configuration. Protect the seed, derived key and MQTT device key. If the seed or derived key is compromised, replace the seed, regenerate the profile, update the board by USB and redeploy. This invalidates previous browser cookies. Rotate `device.txt` too if the device credential was compromised. To take the panel offline, stop the `lab-agitator` container on vidsrv. Remove only the marked block from `/opt/nginx/nginx.conf` in place, test with `docker exec nginx nginx -t` and reload with `docker exec nginx nginx -s reload`. A server shutdown leaves motion running under local control.
+The Mac keeps `operator.txt` as an offline seed for compatibility with the original USB profile. The provisioning tool derives `pairing.hex` from it. Only `pairing.hex` and `device.sha256` go into the private server configuration. Protect the seed, derived key and MQTT device key. If the seed or derived key is compromised, replace the seed, regenerate the profile, update the board by USB and redeploy. This invalidates previous browser cookies. Rotate `device.txt` too if the device credential was compromised. To take the panel offline, stop the `lab-agitator` container on vidsrv. Remove both marked agitator blocks from `/opt/nginx/nginx.conf` in place, test with `docker exec nginx nginx -t` and reload with `docker exec nginx nginx -s reload`. A server shutdown leaves motion running under local control.
 
 ## Local verification
 
