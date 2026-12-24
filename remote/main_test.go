@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -14,7 +15,12 @@ import (
 func TestPanel(t *testing.T) {
 	key := strings.Repeat("a", 64)
 	hash := sha256.Sum256([]byte(key))
-	b := &Bridge{operator: hash[:]}
+	a, err := loadAccess(hash[:], t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sessions[a.digest(key)] = Browser{Since: time.Now()}
+	b := &Bridge{access: a}
 	now := time.Now()
 	b.state = Snapshot{Boot: "0123456789abcdef", Revision: 9, Seq: 17, OLED: true, Uptime: 8000, Time: now.UnixMilli(), State: "stopped"}
 	b.seen = now
@@ -23,7 +29,8 @@ func TestPanel(t *testing.T) {
 	b.publish = func(p []byte) error { sent = string(p); return nil }
 	call := func(secret, body string) int {
 		r := httptest.NewRequest("POST", "/api/command", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+secret)
+		r.AddCookie(&http.Cookie{Name: sessionName, Value: secret})
+		r.Header.Set("X-Agitator-Request", "panel")
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		b.ServeHTTP(w, r)

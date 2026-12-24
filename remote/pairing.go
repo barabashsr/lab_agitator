@@ -1,0 +1,292 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const sessionName = "agitator_session"
+const claimName = "agitator_claim"
+const codeLife = 2 * time.Minute
+const sessionLife = 180 * 24 * time.Hour
+
+var sixDigits = regexp.MustCompile("^[0-9]{6}$")
+
+type Browser struct {
+	ID      string    `json:"id"`
+	Label   string    `json:"label"`
+	Since   time.Time `json:"since"`
+	Current bool      `json:"current,omitempty"`
+}
+type challenge struct {
+	nonce []byte
+	until time.Time
+}
+type budget struct {
+	count int
+	until time.Time
+}
+
+// Access and the current MQTT snapshot share Bridge.mu. Only session digests
+// and non-secret display metadata survive a restart.
+type Access struct {
+	secret   []byte
+	file     string
+	sessions map[string]Browser
+	claims   map[string]challenge
+	limits   map[string]budget
+	code     string
+	until    time.Time
+	attempts int
+}
+
+func loadAccess(secret []byte, dir string) (*Access, error) {
+	a := &Access{secret: secret, file: filepath.Join(dir, "sessions.json"), sessions: make(map[string]Browser),
+		claims: make(map[string]challenge), limits: make(map[string]budget)}
+	data, err := os.ReadFile(a.file)
+	if os.IsNotExist(err) {
+		return a, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(data, &a.sessions); err != nil || a.sessions == nil {
+		return nil, fmt.Errorf("invalid browser database")
+	}
+	return a, nil
+}
+func (a *Access) save() error {
+	f, err := os.CreateTemp(filepath.Dir(a.file), ".sessions-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(a.sessions)
+	if err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), a.file)
+}
+func (a *Access) mac(purpose string, data ...[]byte) []byte {
+	h := hmac.New(sha256.New, a.secret)
+	h.Write([]byte(purpose))
+	for _, part := range data {
+		h.Write(part)
+	}
+	return h.Sum(nil)
+}
+func (a *Access) digest(value string) string {
+	return hex.EncodeToString(a.mac("SESSION", []byte(value)))
+}
+func cookie(r *http.Request, name string) string {
+	c, err := r.Cookie(name)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+func setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/agitator/", MaxAge: int(life / time.Second),
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}
+func (a *Access) prune(now time.Time) {
+	for id, s := range a.sessions {
+		if !now.Before(s.Since.Add(sessionLife)) {
+			delete(a.sessions, id)
+		}
+	}
+	for id, c := range a.claims {
+		if !now.Before(c.until) {
+			delete(a.claims, id)
+		}
+	}
+	for ip, b := range a.limits {
+		if !now.Before(b.until) {
+			delete(a.limits, ip)
+		}
+	}
+	if !now.Before(a.until) {
+		a.code = ""
+	}
+}
+func (a *Access) allow(ip string, now time.Time) bool {
+	b, known := a.limits[ip]
+	if !known {
+		if len(a.limits) >= 512 {
+			return false
+		}
+		b.until = now.Add(codeLife)
+	}
+	if b.count >= 12 {
+		return false
+	}
+	b.count++
+	a.limits[ip] = b
+	return true
+}
+func browserLabel(ua string) string {
+	for _, s := range []string{"Android", "iPhone", "iPad", "Windows", "Macintosh", "Linux"} {
+		if strings.Contains(ua, s) {
+			return s
+		}
+	}
+	return "Browser"
+}
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
+	d.DisallowUnknownFields()
+	if d.Decode(v) != nil || d.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "Invalid request.", 400)
+		return false
+	}
+	return true
+}
+func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := time.Now()
+	a := b.access
+	a.prune(now)
+	me := a.digest(cookie(r, sessionName))
+	_, paired := a.sessions[me]
+	respond := func(v any) { json.NewEncoder(w).Encode(v) }
+	route := r.Method + " " + r.URL.Path
+	if route == "GET /api/session" {
+		respond(map[string]bool{"paired": paired, "online": b.live(now)})
+		return true
+	}
+	if route == "POST /api/challenge" || route == "POST /api/pair" {
+		if paired {
+			http.Error(w, "Already paired. Refresh this page.", 409)
+			return true
+		}
+		if !a.allow(r.Header.Get("X-Real-IP"), now) {
+			http.Error(w, "Too many requests. Wait two minutes.", 429)
+			return true
+		}
+		claim := a.digest(cookie(r, claimName))
+		if route == "POST /api/challenge" {
+			delete(a.claims, claim)
+			if len(a.claims) >= 64 {
+				http.Error(w, "Try again in two minutes.", 429)
+				return true
+			}
+			token := rand.Text()
+			nonce := make([]byte, 16)
+			rand.Read(nonce)
+			a.claims[a.digest(token)] = challenge{nonce, now.Add(codeLife)}
+			setCookie(w, claimName, token, codeLife)
+			respond(map[string]string{"nonce": hex.EncodeToString(nonce)})
+			return true
+		}
+		var p struct{ Mode, Code, Proof string }
+		if !readJSON(w, r, &p) {
+			return true
+		}
+		valid := false
+		if sixDigits.MatchString(p.Code) {
+			switch p.Mode {
+			case "ble":
+				c, ok := a.claims[claim]
+				delete(a.claims, claim)
+				setCookie(w, claimName, "", -time.Second)
+				proof, err := hex.DecodeString(p.Proof)
+				valid = ok && err == nil && hmac.Equal(proof, a.mac("PAIR", c.nonce, []byte(p.Code))[:16])
+			case "online":
+				if a.code != "" && b.live(now) && b.state.State == "stopped" && b.state.OLED {
+					a.attempts++
+					valid = hmac.Equal([]byte(p.Code), []byte(a.code))
+					if valid || a.attempts >= 3 {
+						// Close the matching screen on consumption or exhausted guesses.
+						b.publish([]byte("paired " + a.code))
+						a.code = ""
+					}
+				}
+			}
+		}
+		if !valid {
+			http.Error(w, "Code incorrect or expired. Request a fresh code on the agitator.", 409)
+			return true
+		}
+		if len(a.sessions) >= 128 {
+			http.Error(w, "Remove an old browser and retry.", 409)
+			return true
+		}
+		token := rand.Text()
+		id := a.digest(token)
+		a.sessions[id] = Browser{ID: rand.Text(), Label: browserLabel(r.UserAgent()), Since: now.UTC()}
+		if err := a.save(); err != nil {
+			delete(a.sessions, id)
+			http.Error(w, "Could not save this browser.", 503)
+			return true
+		}
+		setCookie(w, sessionName, token, sessionLife)
+		respond(map[string]bool{"paired": true})
+		return true
+	}
+	if !paired {
+		http.Error(w, "Pair this browser first.", 401)
+		return true
+	}
+	switch route {
+	case "GET /api/devices":
+		list := make([]Browser, 0, len(a.sessions))
+		for k, s := range a.sessions {
+			s.Current = k == me
+			list = append(list, s)
+		}
+		respond(list)
+	case "POST /api/revoke":
+		var req struct{ ID string }
+		if !readJSON(w, r, &req) {
+			return true
+		}
+		for k, s := range a.sessions {
+			if s.ID != req.ID {
+				continue
+			}
+			delete(a.sessions, k)
+			if err := a.save(); err != nil {
+				a.sessions[k] = s
+				http.Error(w, "Could not remove browser.", 503)
+				return true
+			}
+			if k == me {
+				setCookie(w, sessionName, "", -time.Second)
+			}
+			break
+		}
+		respond(map[string]bool{"ok": true})
+	case "POST /api/wifi":
+		var req struct{ Challenge string }
+		if !readJSON(w, r, &req) {
+			return true
+		}
+		data, err := hex.DecodeString(req.Challenge)
+		if err != nil || len(data) != 12 {
+			http.Error(w, "Invalid Wi-Fi challenge.", 400)
+			return true
+		}
+		respond(map[string]string{"key": hex.EncodeToString(a.mac("WIFI", data))})
+	default:
+		return false
+	}
+	return true
+}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
@@ -54,14 +55,15 @@ type Request struct {
 }
 type Bridge struct {
 	mqtt.HookBase
-	mu            sync.Mutex
-	key, operator []byte
-	state         Snapshot
-	data          json.RawMessage
-	seen, issued  time.Time
-	connected     bool
-	pending       uint32
-	publish       func([]byte) error
+	mu           sync.Mutex
+	key          []byte
+	access       *Access
+	state        Snapshot
+	data         json.RawMessage
+	seen, issued time.Time
+	connected    bool
+	pending      uint32
+	publish      func([]byte) error
 }
 
 func (b *Bridge) ID() string { return "agitator" }
@@ -85,7 +87,7 @@ func (b *Bridge) OnACLCheck(c *mqtt.Client, topic string, write bool) bool {
 		return false
 	}
 	if write {
-		return topic == prefix+"state" || topic == prefix+"availability"
+		return topic == prefix+"state" || topic == prefix+"availability" || topic == prefix+"pair"
 	}
 	return topic == prefix+"command"
 }
@@ -93,6 +95,9 @@ func (b *Bridge) OnDisconnect(c *mqtt.Client, _ error, _ bool) {
 	if c.ID == device {
 		b.mu.Lock()
 		b.connected = false
+		if b.access != nil {
+			b.access.code = ""
+		}
 		b.mu.Unlock()
 	}
 }
@@ -104,6 +109,18 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 	defer b.mu.Unlock()
 	if p.TopicName == prefix+"availability" && string(p.Payload) == "offline" {
 		b.connected = false
+		if b.access != nil {
+			b.access.code = ""
+		}
+		return
+	}
+	if p.TopicName == prefix+"pair" && !p.FixedHeader.Retain && p.FixedHeader.Qos == 0 && !p.FixedHeader.Dup && b.access != nil {
+		b.access.code = ""
+		if sixDigits.Match(p.Payload) && b.live(time.Now()) && b.state.State == "stopped" && b.state.OLED {
+			b.access.code = string(p.Payload)
+			b.access.until = time.Now().Add(codeLife)
+			b.access.attempts = 0
+		}
 		return
 	}
 	if p.TopicName != prefix+"state" || p.FixedHeader.Retain {
@@ -117,6 +134,9 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 	}
 	if s.Boot != b.state.Boot || s.Ack >= b.pending {
 		b.pending = 0
+	}
+	if b.access != nil && (s.Boot != b.state.Boot || s.State != "stopped" || !s.OLED) {
+		b.access.code = ""
 	}
 	b.data = append(b.data[:0], p.Payload...)
 	b.state = s
@@ -175,23 +195,31 @@ func (b *Bridge) command(req Request, now time.Time) (uint32, error) {
 	return s.Seq, nil
 }
 func (b *Bridge) api(w http.ResponseWriter, r *http.Request) {
-	value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || !matches([]byte(value), b.operator) {
-		http.Error(w, "Access key required.", 401)
+	if r.Method == "POST" && (r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Agitator-Request") != "panel") {
+		http.Error(w, "Invalid request.", 403)
 		return
 	}
+	// Do not hold the broker lock while waiting for a client to upload a body.
+	if r.Method == "POST" {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512))
+		if err != nil {
+			http.Error(w, "Invalid request.", 400)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(data))
+	}
 	w.Header().Set("Content-Type", "application/json")
+	if b.accessAPI(w, r) {
+		return
+	}
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/api/state":
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]any{"live": b.live(time.Now()), "sample": b.data, "received": b.seen.UnixMilli()})
 	case r.Method == "POST" && r.URL.Path == "/api/command":
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
-		d.DisallowUnknownFields()
 		var req Request
-		if r.Header.Get("Content-Type") != "application/json" || d.Decode(&req) != nil || d.Decode(&struct{}{}) != io.EOF {
-			http.Error(w, "Invalid request.", 400)
+		if !readJSON(w, r, &req) {
 			return
 		}
 		seq, err := b.command(req, time.Now())
@@ -242,7 +270,15 @@ func readHash(path string) []byte {
 	return hash
 }
 func main() {
-	b := &Bridge{key: readHash("device.sha256"), operator: readHash("operator.sha256")}
+	dir := os.Getenv("AGITATOR_DATA")
+	if dir == "" {
+		dir = "/data"
+	}
+	access, err := loadAccess(readHash("pairing.hex"), dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	b := &Bridge{key: readHash("device.sha256"), access: access}
 	caps := mqtt.NewDefaultServerCapabilities()
 	caps.MaximumClients = 8
 	caps.MaximumPacketSize = 2048
@@ -259,6 +295,6 @@ func main() {
 	if err := server.Serve(); err != nil {
 		log.Fatal(err)
 	}
-	httpServer := http.Server{Addr: "127.0.0.1:18440", Handler: b, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	httpServer := http.Server{Addr: "127.0.0.1:18440", Handler: http.NewCrossOriginProtection().Handler(http.StripPrefix("/agitator", b)), ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	log.Fatal(httpServer.ListenAndServe())
 }

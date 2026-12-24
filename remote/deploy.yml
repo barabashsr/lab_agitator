@@ -25,14 +25,21 @@
         owner: root
         group: "65534"
         mode: "0750"
-    - name: Install only hashes of the random keys
+    - name: Create persistent private browser database folder
+      ansible.builtin.file:
+        path: "{{ root }}/data"
+        state: directory
+        owner: "65534"
+        group: "65534"
+        mode: "0700"
+    - name: Install device verifier and device-specific pairing secret
       ansible.builtin.copy:
-        src: "{{ keys }}/{{ item }}.sha256"
-        dest: "{{ root }}/config/{{ item }}.sha256"
+        src: "{{ keys }}/{{ item }}"
+        dest: "{{ root }}/config/{{ item }}"
         owner: root
         group: "65534"
         mode: "0440"
-      loop: [operator, device]
+      loop: [device.sha256, pairing.hex]
       register: credentials
       no_log: true
     - name: Transfer the ARM64 scratch image
@@ -63,7 +70,7 @@
         docker run -d --name lab-agitator --network host --restart unless-stopped \
           --read-only --cap-drop ALL --security-opt no-new-privileges \
           --memory 64m --pids-limit 48 --cpus .5 --log-opt max-size=1m --log-opt max-file=2 \
-          -v {{ root }}/config:/config:ro {{ image_tag }}
+          -v {{ root }}/config:/config:ro -v {{ root }}/data:/data:rw {{ image_tag }}
       when: current.stdout != image_tag or credentials.changed
     - name: Check web and MQTT loopback listeners
       ansible.builtin.wait_for:
@@ -109,3 +116,7 @@
         PY
       register: proxy
       changed_when: "'reloaded' in proxy.stdout"
+    - name: Remove retired operator verifier
+      ansible.builtin.file:
+        path: "{{ root }}/config/operator.sha256"
+        state: absent

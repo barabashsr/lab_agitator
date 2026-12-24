@@ -24,7 +24,13 @@ def create_keys(folder):
         secret = path.read_text().strip()
         if len(secret) != 64 or not all(c in "0123456789abcdef" for c in secret):
             raise ValueError(f"Bad key file {path}")
-        (folder / (name + ".sha256")).write_text(hashlib.sha256(secret.encode()).hexdigest() + "\n")
+        if name == "device":
+            (folder / "device.sha256").write_text(hashlib.sha256(secret.encode()).hexdigest() + "\n")
+        else:
+            # Keep the original offline seed so enrolled boards need no NVS rewrite.
+            pairing = folder / "pairing.hex"
+            pairing.write_text(setup_key(secret).hex() + "\n")
+            pairing.chmod(0o600)
     return (folder / "device.txt").read_text().strip()
 
 
@@ -58,7 +64,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys", type=Path, default=Path.home()/".config/lab/agitator-01")
-    parser.add_argument("--port", help="Omit to prepare server hashes only. Disconnect VMOT before flashing.")
+    parser.add_argument("--port", help="Omit to prepare server credentials only. Disconnect VMOT before flashing.")
     opts = parser.parse_args()
     key = create_keys(opts.keys)
     with tempfile.TemporaryDirectory() as work:
