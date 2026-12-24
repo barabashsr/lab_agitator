@@ -79,8 +79,9 @@ If the write hashes passed but the board stays in `waiting for download`, leave 
 | [temperature.cpp](../main/temperature.cpp) and [temperature.hpp](../main/temperature.hpp) | RMT 1-Wire task, sample validity and rounding |
 | [main.cpp](../main/main.cpp) | GPIO, GPTimer interrupt, I²C display task, NVS and main loop |
 | [telemetry.hpp](../main/telemetry.hpp) and [telemetry.cpp](../main/telemetry.cpp) | Snapshot encoding, Wi-Fi, SNTP, private MQTT or the WSS control profile |
+| [direct.hpp](../main/direct.hpp) | Compact Bluetooth snapshot format |
 | [pair_code.hpp](../main/pair_code.hpp) | One-time OLED code lifetime and connectivity indicator states |
-| [pairing.cpp](../main/pairing.cpp) and [remote.hpp](../main/remote.hpp) | Five-minute Web Bluetooth setup, command parsing and execution guards |
+| [pairing.cpp](../main/pairing.cpp) and [remote.hpp](../main/remote.hpp) | Always-available Web Bluetooth, Wi-Fi scanning, command parsing and execution guards |
 | [provision.py](../tools/provision.py) | Validate and install network settings via USB or clear only the network partition |
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
 | [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
@@ -115,7 +116,7 @@ A low-priority task prints status over the [ESP-IDF secondary console](https://d
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
 - `restored=1` means startup found valid settings in `last`. `autosaves` counts successful automatic saves since boot. A minute with unchanged settings leaves the count alone.
 - `temp_c=23.5` is a sample in degrees Celsius. `temp_c=NA` means no valid sample. The idle check allows an absent probe.
-- `mqtt=unconfigured` means the network partition is blank and the radio stays off. `mqtt=pair` means the control profile is installed and has no saved Wi-Fi. Use [the same panel on Android](remote.md#pair-an-android-phone) within five minutes of power-up. A verified network connects immediately on later boots. See the [MQTT guide](mqtt.md) for Wi-Fi, clock, broker and fault states.
+- `mqtt=unconfigured` means the network partition is blank and the radio stays off. `mqtt=pair` means the control profile is installed and has no saved Wi-Fi. Use [the same panel on Android](remote.md#pair-an-android-phone) at any time. A verified network connects immediately on later boots. See the [MQTT guide](mqtt.md) for Wi-Fi, clock, broker and fault states.
 - `enc` counts signed detents since boot, even without the display. `enc_bad` counts ambiguous two-bit jumps. `enc_drop` counts samples rejected by a full queue. Neither counter can detect a whole turn that produces no observed edges. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
 - `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 
