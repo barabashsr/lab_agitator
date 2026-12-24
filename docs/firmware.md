@@ -5,14 +5,16 @@
 The project uses native ESP-IDF 5.4, C++ and the ESP32-C3 target. No Arduino, PlatformIO or external display library is required. The local SDK reports v5.4-dirty. It was used as found. Its RISC-V GCC is 14.2.0 and esptool is 4.11.0. The installed SDK lives in a sibling project. Run these commands from the repository root in a fresh shell on this Mac.
 
 ```bash
-export IDF_COMPONENT_MANAGER=0
+export IDF_COMPONENT_MANAGER=1
 source ../esp/v5.4/esp-idf/export.sh
 idf.py -G 'Unix Makefiles' build
 ```
 
-Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default [SuperMini wiring](wiring.md#all-connections) groups the OLED and A4988 on GPIO0–4 and the controls on GPIO5–7 and GPIO10. Check the wiring before replacing an older build, especially the new Start/Stop assignment on GPIO10.
+The first build needs registry access for Espressif's [1-Wire bus](https://components.espressif.com/components/espressif/onewire_bus) and [DS18B20](https://components.espressif.com/components/espressif/ds18b20) drivers. Versions are pinned in [the component manifest](../main/idf_component.yml) and [lock file](../dependencies.lock). If your shell previously disabled the component manager, enable it as above and run `idf.py reconfigure` before building.
 
-The alternate DevKitM-1 build is only for a USB-UART bridge board. It retains SDA/SCL on 0/1, STEP/DIR/EN on 3/4/5, CLK/DT/SW on 6/7/10 and Start/Stop on 18.
+Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default [SuperMini wiring](wiring.md#all-connections) uses GPIO0/1 for the OLED, 3/4 for STEP/DIR, 5/6/7 and 10 for controls, and 20 for the optional probe. Check the wiring before replacing an older build, especially the new Start/Stop assignment on GPIO10.
+
+The alternate DevKitM-1 build is only for a USB-UART bridge board. It retains SDA/SCL on 0/1, STEP/DIR/EN on 3/4/5, CLK/DT/SW on 6/7/10 and Start/Stop on 18. Probe support is off on that profile because the serial bridge uses GPIO20.
 
 ```bash
 idf.py -B build-devkit -G 'Unix Makefiles' -DAGITATOR_DEVKIT=ON build
@@ -41,6 +43,7 @@ If the USB port cannot open, close serial monitors and check the port with `pyth
 | [control.hpp](../main/control.hpp) | Controller state, timer, presets menu, accelerated encoder, button debounce and hold |
 | [motion.hpp](../main/motion.hpp) | Signed speed ramp and fractional pulse accumulator |
 | [display.hpp](../main/display.hpp) | Layout A, 5×7 glyphs, 128×64 one-bit page buffer |
+| [temperature.cpp](../main/temperature.cpp) and [temperature.hpp](../main/temperature.hpp) | RMT 1-Wire task, sample validity and rounding |
 | [main.cpp](../main/main.cpp) | GPIO, GPTimer interrupt, I²C display task, NVS and main loop |
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
 | [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
@@ -48,6 +51,10 @@ If the USB port cannot open, close serial monitors and check the port with `pyth
 The main loop polls inputs about every millisecond. Button edges require 20 ms stability. Both buttons must be released after boot, timeout, loss of display or a controller watchdog stop. This prevents a Stop press near expiry from starting another run when it finishes debouncing. The encoder expects four quadrature transitions per detent. Change edgesPerClick to 2 for a two-edge model. Adjust encoderSign or cwHigh if the physical directions are reversed.
 
 The display uses I²C0 at 400 kHz and probes 0x3C then 0x3D. A separate task receives the latest frame through a one-entry queue about every 60 ms. Only a complete frame enables controls. A transfer failure or 250 ms without a fresh frame stops the run. Recovery leaves the controller stopped. Internal pull-ups keep an empty bus idle. A connected display needs suitable [I²C pull-ups](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-reference/peripherals/i2c.html). A responding address alone cannot identify the panel or prove it is visible. If shifted, verify the controller and columnOffset. The photographed SSD1309 is the target. The older yarobot_control_unit boot example uses SSD1306 at 0x3C and its S3 pin assignments do not apply. The 1.3-inch SH1106 alternative is unverified and has no dedicated profile.
+
+## Temperature
+
+The SuperMini expects a single externally powered DS18B20. The RMT peripheral handles 1-Wire timing. A low-priority task requests a conversion about once per second. The driver's conversion delay and scratchpad CRC check run there, independent of input polling and STEP generation. The latest result passes through a one-entry queue. A failed conversion or read, an out-of-range value, or three seconds without an update clears the reading. The next valid sample restores it. Temperature has no control or shutdown function.
 
 ## USB status
 
@@ -63,6 +70,7 @@ The idle check looks for at least four seconds of stopped, zeroed status, releas
 A low-priority task prints status over the [ESP-IDF secondary console](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-guides/usb-serial-jtag-console.html) on input and state changes, every two seconds at rest and every second during a run. USB provides no commands to start or change motion. The queue retains only the newest report so a slow reader can miss intermediate events.
 
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
+- `temp_c=23.5` is a sample in degrees Celsius. `temp_c=NA` means no valid sample. The idle check allows an absent probe.
 - `enc` counts signed detents since boot, even without the display. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
 - `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 

@@ -2,17 +2,32 @@
 #include "motion.hpp"
 #include <cassert>
 #include <cstdio>
+#include <limits>
 
 // Keep the two physical harnesses distinct, including the switch on GPIO10.
 static_assert(cfg::sda==0 && cfg::scl==1 && cfg::step==3 && cfg::dir==4);
 #ifdef AGITATOR_DEVKIT
-static_assert(cfg::enable==5 && cfg::encA==6 && cfg::encB==7 && cfg::push==10 && cfg::start==18);
+static_assert(cfg::enable==5 && cfg::encA==6 && cfg::encB==7 && cfg::push==10 && cfg::start==18 && cfg::oneWire<0);
 #else
 static_assert(!cfg::switchedEnable && cfg::encA==5 && cfg::encB==6 &&
-              cfg::push==7 && cfg::start==10);
+              cfg::push==7 && cfg::start==10 && cfg::oneWire==20);
 #endif
 
 int main() {
+    char text[16];
+    auto sample=Temperature::fromCelsius(-0.0625f,1234);
+    Temperature::format(text,sample.at(4233));
+    assert(!strcmp(text,"-0.1"));
+    Temperature::format(text,sample.at(4234));
+    assert(!strcmp(text,"NA"));
+    assert(Temperature{}.at(0)==Temperature::unavailable);
+    assert(Temperature::fromCelsius(23.25f,0).at(0)==233);
+    assert(Temperature::fromCelsius(-55,0).at(0)==-550);
+    assert(Temperature::fromCelsius(125,0).at(0)==1250);
+    for(float t:{-55.1f,125.1f,std::numeric_limits<float>::quiet_NaN()})
+        assert(Temperature::fromCelsius(t,0).at(0)==Temperature::unavailable);
+    Temperature::format(text,0);
+    assert(!strcmp(text,"0.0"));
     DisplayStatus panel;
     assert(!panel.ready(0));
     panel={0x3c,1000};
@@ -93,6 +108,23 @@ int main() {
         assert(!p.tick(0) && !p.phase);
     }
     Frame f;
+    for(int rpm:{-999,0,999}) for(bool edit:{false,true}) {
+        c.stop(); c.value={rpm,10}; c.edit=edit;
+        Frame baseline;
+        baseline.render(c);
+        for(int temp:{-550,-1,0,245,1250}) {
+            f.render(c,nullptr,temp);
+            // Only the temperature area may differ, including in an inverted row.
+            int changed=0;
+            for(int y=0;y<64;y++) for(int x=0;x<128;x++) {
+                if((f.pages[y/8][x+1]^baseline.pages[y/8][x+1])&(1<<(y%8))) {
+                    assert(x>=5 && x<30 && y>=27 && y<34);
+                    changed++;
+                }
+            }
+            assert((changed>0)==(cfg::oneWire>=0));
+        }
+    }
     for(int r:{-999,-1,0,1,999}) for(int s:{0,1,88440,359999}) {
         c.value={r,s};c.stop();c.startStop();
         for(int i=0;i<4;i++) {
@@ -104,5 +136,5 @@ int main() {
         }
         for(auto &page:f.pages) assert(page[0]==0x40);
     }
-    puts("Control, input, motion and display checks passed.");
+    puts("Control, input, motion, temperature and display checks passed.");
 }

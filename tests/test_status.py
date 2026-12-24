@@ -35,4 +35,7 @@ class StatusTest(unittest.TestCase):
 
     def test_fixed_enable(self):
         data = report(1000, 20000) + report(5000, 100000)
-        self.assertIn("Motor current can still flow", self.check(data.replace(b"en=1", b"en=fixed")))
+        for value in (b"NA", b"-0.1", b"125.0"):
+            result = self.check(data.replace(b"en=1", b"temp_c=" + value + b" en=fixed"))
+            self.assertIn("Motor current can still flow", result)
+            self.assertIn("temp_c=" + value.decode(), result)

@@ -16,7 +16,7 @@ namespace {
 constexpr auto pin(int n) {return static_cast<gpio_num_t>(n);}
 constexpr auto EN=pin(cfg::enable), DIR=pin(cfg::dir), STEP=pin(cfg::step);
 constexpr auto TAG="agitator";
-QueueHandle_t frames, displayResults, reports;
+QueueHandle_t frames, displayResults, reports, temperatures;
 nvs_handle_t store;
 bool storageOK=false;
 Controller ui;
@@ -179,7 +179,7 @@ struct Report {
     State state;
     Field field;
     bool edit;
-    int speed, seconds, presets;
+    int speed, seconds, presets, temperature;
     const char *notice;
 };
 
@@ -189,12 +189,13 @@ void reportTask(void*) {
     const char *fields[]={"RPM","TIME","PRESETS","PAUSE"};
     for(;;) {
         xQueueReceive(reports,&r,portMAX_DELAY);
-        char rpm[32],time[32];
+        char rpm[32],time[32],temperature[16];
         Frame::speed(rpm,r.speed);
         Frame::clock(time,r.seconds);
-        ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s field=%s%s oled=%s nvs=%s presets=%d "
+        Temperature::format(temperature,r.temperature);
+        ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s temp_c=%s field=%s%s oled=%s nvs=%s presets=%d "
                  "enc=%d push=%d start=%d en=%s step=%d dir=%d ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
-                 r.ms,states[r.state],rpm,time,fields[r.field],r.edit?"*":"",
+                 r.ms,states[r.state],rpm,time,temperature,fields[r.field],r.edit?"*":"",
                  r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
                  storageOK?"ready":"failed",r.presets,r.detents,r.push,r.start,
                  r.enable,r.step,r.dir,r.ticks,r.pulses,r.notice?" ":"",r.notice?r.notice:"");
@@ -218,6 +219,11 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     created=xTaskCreate(reportTask,"status",4096,nullptr,1,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    if constexpr(cfg::oneWire>=0) {
+        temperatures=xQueueCreate(1,sizeof(Temperature));
+        if(!temperatures || xTaskCreate(temperatureTask,"probe",4096,temperatures,1,nullptr)!=pdPASS)
+            ESP_LOGE(TAG,"Temperature task unavailable");
+    }
     vTaskPrioritySet(nullptr,5);
     Encoder encoder{readEncoder()};
     Button start,push;
@@ -226,6 +232,7 @@ extern "C" void app_main() {
     int64_t reportAt=last+1000;
     int detents=0;
     DisplayStatus display;
+    Temperature temperature;
     bool online=false;
     const char *notice=nullptr;
     for(;;) {
@@ -262,6 +269,7 @@ extern "C" void app_main() {
         if(ui.pendingSave>=0) {
             notice=saveSlot()?"SAVED":"SAVE ERROR"; until=now+1200;
         }
+        if(temperatures && (report || now>=redraw)) xQueueReceive(temperatures,&temperature,0);
         if(report) {
             bool setting=ui.edit && ui.field==Time;
             int seconds=setting?ui.draft:ui.value.seconds?ui.left():int(ui.runtime/1000);
@@ -270,12 +278,12 @@ extern "C" void app_main() {
             Report r{now,ticks,pulses,ready?display.address:0,
                      enableStatus(),gpio_get_level(STEP),gpio_get_level(DIR),
                      detents,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
-                     ui.value.speed,seconds,presets,now<until?notice:nullptr};
+                     ui.value.speed,seconds,presets,temperature.at(now),now<until?notice:nullptr};
             xQueueOverwrite(reports,&r);
             reportAt=now+(ui.state==Playing?1000:2000);
         }
         if(now>=redraw) {
-            frame.render(ui,now<until?notice:nullptr);
+            frame.render(ui,now<until?notice:nullptr,temperature.at(now));
             xQueueOverwrite(frames,&frame);
             redraw=now+60;
         }

@@ -1,5 +1,6 @@
 #pragma once
 #include "control.hpp"
+#include "temperature.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -76,7 +77,7 @@ struct Frame {
         bool invert=selected && editing;
         if(invert) rect(0,y,128,h);
         else if(selected) rect(0,y+1,2,h-2);
-        text(name,5,y+(h-7)/2,1,false,!invert);
+        text(name,5,y+(h-7)/2-(size==3 && cfg::oneWire>=0?6:0),1,false,!invert);
         text(number,125,y+(h-size*7)/2,size,true,!invert);
     }
     static void speed(char *s,int r) {
@@ -86,7 +87,7 @@ struct Frame {
     static void clock(char *s,int64_t t) {
         snprintf(s,32,"%02d:%02d:%02d",int(t/3600%100),int(t/60%60),int(t%60));
     }
-    void render(const Controller &c,const char *notice=nullptr) {
+    void render(const Controller &c,const char *notice=nullptr,int temperature=Temperature::unavailable) {
         memset(pages,0,sizeof pages);
         for(auto &page:pages) page[0]=0x40;
         char buf[32];
@@ -124,6 +125,14 @@ struct Frame {
         }
         speed(buf,c.value.speed);
         row(c.field==RPM,c.edit,12,26,"RPM",buf,3);
+        if constexpr(cfg::oneWire>=0) {
+            bool lit=!(c.field==RPM && c.edit);
+            char reading[16];
+            Temperature::format(reading,temperature);
+            text(temperature==Temperature::unavailable?"--.-":reading,30,27,1,true,lit);
+            rect(32,27,3,3,lit); rect(33,28,1,1,!lit); // degree sign
+            text("C",37,27,1,false,lit);
+        }
         bool setting=c.field==Time && c.edit;
         int interval=setting?c.draft:c.value.seconds;
         clock(buf,setting?c.draft:interval?c.left():c.runtime/1000);
