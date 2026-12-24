@@ -84,7 +84,7 @@ int snapshot(const uint8_t *nonce) {
     lab::Sample s;
     if(xQueuePeek(direct::samples,&s,0)!=pdTRUE || elapsed()-s.uptime>2500) return BLE_ATT_ERR_UNLIKELY;
     char plain[400];
-    int n=direct::encode(plain,sizeof plain,s,++sequence);
+    int n=direct::encode(plain,sizeof plain,s,++sequence,connection(lab::status()));
     uint8_t aad[20]={'S','T','A','1'};
     memcpy(aad+4,nonce,16);
     esp_fill_random(reply,12);

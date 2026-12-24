@@ -1,10 +1,11 @@
 #pragma once
+#include "pair_code.hpp"
 #include "telemetry.hpp"
 
 namespace direct {
 // Keep an immutable encrypted read below the 512-byte GATT attribute limit.
 // Commands use the same bounded decoder and monotonic clock as MQTT.
-inline int encode(char *out,size_t cap,const lab::Sample &s,uint32_t seq) {
+inline int encode(char *out,size_t cap,const lab::Sample &s,uint32_t seq,Connection network) {
     auto &p=s.panel;
     int pos=snprintf(out,cap,"[%" PRIu32 ",%" PRIu32 ",%" PRId64 ",%" PRIu32 ",\"%s\","
         "%d,%d,%d,%" PRId64 ",%" PRId64 ",%" PRIu32 ",%d,%d,%d,[",
@@ -17,7 +18,11 @@ inline int encode(char *out,size_t cap,const lab::Sample &s,uint32_t seq) {
         if(n<0) return 0;
         pos+=n;
     }
-    int tail=snprintf(out+pos,cap-pos,"],%d]",s.driveSpeed);
+    // Append the OLED's network state. Older panels ignore extra fields.
+    const char *path=network==Connection::Online ? "online" :
+                     network==Connection::Wifi ? "wifi" :
+                     network==Connection::Offline ? "offline" : "unknown";
+    int tail=snprintf(out+pos,cap-pos,"],%d,\"%s\"]",s.driveSpeed,path);
     return tail>0 && size_t(pos+tail)<cap ? pos+tail : 0;
 }
 bool init();
