@@ -1,6 +1,6 @@
-# Agitator MQTT v1
+# Agitator MQTT v1 • private telemetry profile
 
-The ESP32-C3 publishes observations to the lab's own broker. **No subscriptions or remote control.** The panel works without a network. An empty `labnet` partition leaves Wi-Fi off and shows `mqtt=unconfigured` on USB. This is the expected state of the bench board until the dedicated Mercury is ready.
+This profile publishes observations to the lab's own broker with no subscriptions or remote control. For the deployed video server integration, use the separate [WSS control profile and BLE instructions](remote.md). The panel works without a network. An empty `labnet` partition leaves Wi-Fi off and shows `mqtt=unconfigured` on USB.
 
 For the receiving project see the [architect handoff](LAB_ARCHITECT_HANDOFF.md). Start with the [five sample messages](examples/agitator-v1.ndjson) if no hardware is available.
 

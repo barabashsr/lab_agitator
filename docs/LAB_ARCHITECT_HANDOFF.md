@@ -1,4 +1,6 @@
-# Lab core • handoff to the project architect
+# Lab core • archived proposal for the project architect
+
+**Project on hold.** The owner is considering reusing Polza SCADA. The proposal below describes the earlier dedicated-server design. The standalone [remote operator panel](remote.md) now runs on vidsrv and has its own broker and control profile. See the [current handoff](HANDOFF.md) for the actual installation.
 
 **First deliverable** — In a new repository, build a small working path from one agitator through a private MQTT broker to a phone-friendly status page and a saved experiment. Use the supplied [five-message recording fixture](examples/agitator-v1.ndjson) and [MQTT v1 contract](mqtt.md) immediately. The dedicated server can arrive later.
 

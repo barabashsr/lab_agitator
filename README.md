@@ -7,7 +7,8 @@ ESP32-C3 SuperMini controller for a rotating steel wire, with a NEMA 17 stepper,
 - [Three-wire DS18B20 on GPIO20](docs/wiring.md#ds18b20-temperature-probe)
 - [Controls, timer and presets](docs/controls.md)
 - [Build, flash and test](docs/firmware.md)
-- [Optional MQTT telemetry and USB setup](docs/mqtt.md) · [Five example messages](docs/examples/agitator-v1.ndjson)
+- [Remote control panel](https://frigate.polzaoil.ru:5443/agitator/) · [Wi-Fi pairing and remote operation](docs/remote.md)
+- [Optional private MQTT telemetry and USB setup](docs/mqtt.md) · [Five example messages](docs/examples/agitator-v1.ndjson)
 - [Architect handoff for the dedicated 4 GB Mercury lab server](docs/LAB_ARCHITECT_HANDOFF.md)
 - [Interactive simulator](docs/agitator.html) · [OLED preview](docs/oled.png)
 

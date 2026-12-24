@@ -10,13 +10,13 @@ source ../esp/v5.4/esp-idf/export.sh
 idf.py -G 'Unix Makefiles' build
 ```
 
-When upgrading a pre-MQTT checkout, an existing `sdkconfig` may retain the old partition table and TLS defaults. Generate a fresh configuration without overwriting the old one.
+When upgrading an older checkout, an existing `sdkconfig` may retain the old partition table, TLS, BLE and MQTT defaults. Generate a fresh configuration without overwriting the old one.
 
 ```bash
 idf.py -G 'Unix Makefiles' -DSDKCONFIG="$PWD/build/sdkconfig-lab" -DAGITATOR_DEVKIT=OFF reconfigure build
 ```
 
-Confirm `CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"` and `CONFIG_MBEDTLS_HAVE_TIME_DATE=y` in the active configuration. Use the same `-DSDKCONFIG` option on subsequent builds with this file.
+Confirm `CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"`, `CONFIG_MBEDTLS_HAVE_TIME_DATE=y`, `CONFIG_BT_NIMBLE_ENABLED=y` and `CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y` in the active configuration. Use the same `-DSDKCONFIG` option on subsequent builds with this file.
 
 The first build needs registry access for Espressif's [1-Wire bus](https://components.espressif.com/components/espressif/onewire_bus) and [DS18B20](https://components.espressif.com/components/espressif/ds18b20) drivers. Versions are pinned in [the component manifest](../main/idf_component.yml) and [lock file](../dependencies.lock). If your shell previously disabled the component manager, enable it as above and run `idf.py reconfigure` before building.
 
@@ -78,7 +78,8 @@ If the write hashes passed but the board stays in `waiting for download`, leave 
 | [display.hpp](../main/display.hpp) | Layout A, 5×7 glyphs, 128×64 one-bit page buffer |
 | [temperature.cpp](../main/temperature.cpp) and [temperature.hpp](../main/temperature.hpp) | RMT 1-Wire task, sample validity and rounding |
 | [main.cpp](../main/main.cpp) | GPIO, GPTimer interrupt, I²C display task, NVS and main loop |
-| [telemetry.hpp](../main/telemetry.hpp) and [telemetry.cpp](../main/telemetry.cpp) | Snapshot encoding, Wi-Fi, SNTP and publish-only MQTT over mutual TLS |
+| [telemetry.hpp](../main/telemetry.hpp) and [telemetry.cpp](../main/telemetry.cpp) | Snapshot encoding, Wi-Fi, SNTP, private MQTT or the WSS control profile |
+| [pairing.cpp](../main/pairing.cpp) and [remote.hpp](../main/remote.hpp) | BLE provisioning at boot, command parsing and execution guards |
 | [provision.py](../tools/provision.py) | Validate and install network settings via USB or clear only the network partition |
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
 | [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
@@ -113,7 +114,7 @@ A low-priority task prints status over the [ESP-IDF secondary console](https://d
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
 - `restored=1` means startup found valid settings in `last`. `autosaves` counts successful automatic saves since boot. A minute with unchanged settings leaves the count alone.
 - `temp_c=23.5` is a sample in degrees Celsius. `temp_c=NA` means no valid sample. The idle check allows an absent probe.
-- `mqtt=unconfigured` means the network partition is blank and the radio stays off. See the [MQTT guide](mqtt.md) for Wi-Fi, clock, broker and fault states.
+- `mqtt=unconfigured` means the network partition is blank and the radio stays off. `mqtt=pair` means the control profile is installed and waiting for [Android BLE setup](remote.md#pair-an-android-phone). See the [MQTT guide](mqtt.md) for Wi-Fi, clock, broker and fault states.
 - `enc` counts signed detents since boot, even without the display. `enc_bad` counts ambiguous two-bit jumps. `enc_drop` counts samples rejected by a full queue. Neither counter can detect a whole turn that produces no observed edges. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
 - `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 
