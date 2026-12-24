@@ -33,6 +33,8 @@ def test(folder):
     run("clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "main",
         ROOT / "tests/telemetry.cpp", "-o", "samples")
     frames = run("./samples").splitlines()
+    assert frames == (ROOT / "docs/examples/agitator-v1.ndjson").read_bytes().splitlines(), \
+        "Update the lab integration fixture when changing the wire format"
     data = [json.loads(frame) for frame in frames]
     assert [s["state"] for s in data] == ["stopped", "playing", "paused", "playing", "stopped"]
     assert [s["run"] for s in data] == [0, 1, 1, 1, 1]
