@@ -61,7 +61,9 @@
 <button id="find" class="primary">Find Agitator 01</button>
 <p id="wifiStatus" role="status"></p>
 <div id="wifiFields" hidden>
-<label>Network name · 2.4 GHz<input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32"></label>
+<div class="split"><label for="networks">Network · 2.4 GHz</label><button class="link" id="scan">Scan again</button></div>
+<select id="networks"></select>
+<label id="manualName" hidden>Network name<input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32"></label>
 <label>Wi-Fi password<input id="wifiPassword" type="password" autocomplete="new-password" maxlength="63"></label>
 <p>Sent directly to the board over Bluetooth. The previous network is kept if this one fails.</p>
 <button id="join" class="primary">Connect to Wi-Fi</button>

@@ -21,6 +21,24 @@ let c;try {
  await page.exposeFunction('deviceProof',nonce=>Array.from(crypto.createHmac('sha256',seed).update('PAIR').update(Buffer.from(nonce)).update('010023').digest().subarray(0,16)));
  // Test offline setup with an ATT-sized fake BLE transport and real Web Crypto.
  const network='Lab Wi-Fi 01', password='test-credential-only';
+ const challenge=Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12]);
+ const setup=crypto.createHmac('sha256',seed).update('WIFI').update(challenge).digest();
+ let scans=0;
+ await page.exposeFunction('nearbyNetworks',chunks=>{
+  const msg=Buffer.from(chunks.flatMap(v=>v.slice(1)));
+  const dec=crypto.createDecipheriv('aes-256-gcm',setup,msg.subarray(0,12));
+  dec.setAAD(challenge);dec.setAuthTag(msg.subarray(-16));
+  const request=Buffer.concat([dec.update(msg.subarray(12,-16)),dec.final()]);
+  if(request[0])return null;
+  assert.equal(request.toString(),'\x00SCAN-WIFI');
+  scans++;
+  const iv=crypto.randomBytes(12);
+  const enc=crypto.createCipheriv('aes-256-gcm',setup,iv);
+  enc.setAAD(Buffer.concat([Buffer.from('SCAN'),challenge]));
+  const names=[network,'Лаборатория','manual','x'.repeat(32)];
+  const plain=Buffer.from([names.length,...names.flatMap((name,i)=>[Buffer.byteLength(name),-42-i*10,...Buffer.from(name)])]);
+  return Array.from(Buffer.concat([iv,enc.update(plain),enc.final(),enc.getAuthTag()]));
+ });
  let leaked=false;
  page.on('request',req=>{
   const sent=JSON.stringify([req.url(),req.headers(),req.postData()]);
@@ -29,7 +47,7 @@ let c;try {
  await page.addInitScript(()=>{
   const uuid='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
   window.parts=[];
-  let nonce;
+  let nonce,scanData,index=-1;
   const proof={
    writeValueWithResponse:async part=>{nonce=Array.from(part)},
    readValue:async()=>new DataView(Uint8Array.from([2,...await window.deviceProof(nonce)]).buffer)
@@ -39,8 +57,19 @@ let c;try {
    addEventListener:()=>{},
    getPrimaryService:async id=>{if(id===uuid)return ble},
    getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble;if(id===uuid.replace('1300','1302'))return proof},
-   readValue:async()=>new DataView(Uint8Array.from([parts.length?2:0,1,2,3,4,5,6,7,8,9,10,11,12]).buffer),
-   writeValueWithResponse:async part=>parts.push(Array.from(part))
+   readValue:async()=>{
+    if(index>=0){
+     const n=index;index=-1;
+     return new DataView(Uint8Array.from([(n+1)*18>=scanData.length?192:64,n,...scanData.slice(n*18,n*18+18)]).buffer);
+    }
+    return new DataView(Uint8Array.from([scanData?8:parts.length?2:0,1,2,3,4,5,6,7,8,9,10,11,12]).buffer);
+   },
+   writeValueWithResponse:async part=>{
+    if(part[0]===255){index=part[1];return}
+    if((part[0]&127)===0)window.parts=[];
+    parts.push(Array.from(part));
+    if(part[0]&128)scanData=await window.nearbyNetworks(parts);
+   }
   };
   Object.defineProperty(navigator,'bluetooth',{value:{requestDevice:async options=>{
    if(options.filters[0].services[0]===uuid)return ble;
@@ -60,14 +89,23 @@ let c;try {
  assert.equal(await page.locator('#toggle').isDisabled(),true);
  assert(await page.evaluate(()=>!document.cookie.includes('agitator_session')));
  assert.equal((await page.context().cookies()).filter(c=>c.name==='agitator_session'&&c.secure&&c.httpOnly).length,1);
- await page.fill('#ssid',network);
+ await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
+ assert((await page.locator('#networks').innerText()).includes('Лаборатория'));
+ assert((await page.locator('#networks').innerText()).includes('-42 dBm'));
+ await page.selectOption('#networks',{index:5});
+ await page.fill('#ssid','Hidden');
+ await page.click('#scan');
+ await page.waitForFunction(()=>!document.querySelector('#scan').disabled,null,{timeout:4000});
+ assert.equal(scans,2);
+ await page.selectOption('#networks',network);
+ assert.equal(await page.inputValue('#ssid'),network);
+ assert(await page.locator('#ssid').isHidden());
  await page.fill('#wifiPassword',password);
  await page.click('#join');
  await page.waitForFunction(()=>document.querySelector('#wifiStatus').textContent.includes('Wi-Fi saved'),null,{timeout:3500});
  const parts=await page.evaluate(()=>window.parts);
  parts.forEach((v,i)=>{assert(v.length<=20);assert.equal(v[0],i|(i===parts.length-1?128:0))});
  const msg=Buffer.from(parts.flatMap(v=>v.slice(1)));
- const setup=crypto.createHmac('sha256',seed).update('WIFI').update(Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12])).digest();
  const dec=crypto.createDecipheriv('aes-256-gcm',setup,msg.subarray(0,12));
  dec.setAAD(Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12]));
  dec.setAuthTag(msg.subarray(-16));
@@ -117,7 +155,7 @@ let c;try {
  await page.click('#closeDevices');
  await page.click('#wifi');
  await page.click('#find');
- await page.waitForSelector('#wifiFields',{timeout:4000});
+ await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
  await page.click('#closeSetup');
  console.log('Online OLED code, independent browser cookies, persistence and revocation passed.');
  async function click(id,confirm){

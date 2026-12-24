@@ -22,3 +22,7 @@
 #deviceList small{display:block;font-size:12px}
 #deviceList button{color:#ffb4bc}
 #deviceError{color:#ffcf80}
+
+#manualName[hidden]{display:none}
+#networks{font-family:inherit;text-overflow:ellipsis}
+#setup{width:420px}
