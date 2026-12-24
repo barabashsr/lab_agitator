@@ -270,17 +270,21 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 			break
 		}
 		respond(map[string]bool{"ok": true})
-	case "POST /api/wifi":
+	case "POST /api/wifi", "POST /api/link":
 		var req struct{ Challenge string }
 		if !readJSON(w, r, &req) {
 			return true
 		}
 		data, err := hex.DecodeString(req.Challenge)
-		if err != nil || len(data) != 12 {
-			http.Error(w, "Неверный запрос настройки Wi-Fi.", 400)
+		purpose, size := "WIFI", 12
+		if route == "POST /api/link" {
+			purpose, size = "CTRL", 16
+		}
+		if err != nil || len(data) != size {
+			http.Error(w, "Неверный запрос Bluetooth.", 400)
 			return true
 		}
-		respond(map[string]string{"key": hex.EncodeToString(a.mac("WIFI", data))})
+		respond(map[string]string{"key": hex.EncodeToString(a.mac(purpose, data))})
 	default:
 		return false
 	}

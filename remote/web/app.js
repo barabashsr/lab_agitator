@@ -134,6 +134,7 @@ function buttons(){
  const blocked=!online||sending||!!waiting;
  for(const id of ['set','toggle','load','save'])$(id).disabled=blocked;
  $('stop').disabled=!online||current?.state==='stopped';
+ $('wifi').disabled=online&&current?.state!=='stopped';
  if(!current)return;
  $('toggle').textContent=({playing:'Пауза',paused:'Продолжить',stopped:'Пуск'})[current.state];
  $('load').disabled=blocked||!current.slots?.[$('slots').selectedIndex];
@@ -145,7 +146,7 @@ function draw(data){
  online=!!(s&&data.live&&s.oled_ok&&s.revision);
  $('status').textContent=online?({playing:'Работает',paused:'Пауза',stopped:'Остановлена'})[s.state]:(data.live?'Нет экрана':'Нет связи');
  $('status').dataset.live=online?'yes':'no';
- $('age').textContent=s?'Данные в '+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
+ $('age').textContent=s?(link?'Bluetooth · ':'Сервер · ')+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
  if(s){
   if(current?.boot!==s.boot){dirty=false;waiting=null}
   current=s;
@@ -181,10 +182,12 @@ async function request(path,body){
 }
 async function poll(){
  if(!paired||polling)return;polling=true;
+ const active=link;
  try{
-  const data=await request('state');if(!paired)return;
+  const data=active?await enqueue(active,()=>readDirect(active)):await request('state');
+  if(!paired||link!==active)return;
   draw(data);
- }catch(e){if(paired){online=false;buttons();$('status').textContent='Связь потеряна';$('status').dataset.live='no';notify('Связь потеряна. Проверьте вращение на месте.');$('error').textContent=errorText(e)}}
+ }catch(e){if(paired&&link===active){online=false;buttons();$('status').textContent='Связь потеряна';$('status').dataset.live='no';notify('Связь потеряна. Проверьте вращение на месте.');$('error').textContent=errorText(e)}}
  finally{polling=false}
 }
 function prepare(action){
@@ -210,7 +213,11 @@ $('check').onclose=()=>{if(confirming&&$('check').returnValue==='yes')send(confi
 async function send(body){
  if(!online||body.boot!==current.boot||body.revision!==current.revision)return notify('Параметры изменились. Проверьте их и повторите попытку.');
  sending=true;buttons();notify('Отправка команды…');
- try{const response=await request('command',body);waiting={seq:response.seq,action:body.action,time:Date.now()};notify('Ждём подтверждения…')}
+ const active=link,sample=current;
+ try{
+  const response=active?await enqueue(active,()=>writeDirect(active,body,sample)):await request('command',body);
+  if(link!==active)return;
+  waiting={seq:response.seq,action:body.action,time:Date.now()};notify('Ждём подтверждения…')}
  catch(e){notify(errorText(e)+' Проверьте мешалку перед повторной попыткой.')}
  finally{sending=false;buttons();poll()}
 }
@@ -223,7 +230,94 @@ const serviceID='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
 const characteristicID=serviceID.replace('1300','1301');
 const utf8=new TextEncoder();
 let bleDevice,channel,session=0;
+// Serialize ATT reads and writes. A direct command is never retried via MQTT.
+let link=null;
+function resetTransport(){
+ current=waiting=confirming=null;online=dirty=false;
+ $('check').close();buttons();
+ $('status').textContent='Подключение';$('status').dataset.live='no';
+ $('age').textContent='';
+ $('direct').textContent=link?'Отключить Bluetooth':'Управление по Bluetooth';
+ $('direct').classList.toggle('connected',!!link);
+}
+function enqueue(connection,work){
+ const task=connection.chain.then(()=>{
+  if(link!==connection)throw Error('Соединение закрыто.');
+  return work();
+ });
+ connection.chain=task.catch(()=>{});
+ return task;
+}
+async function readDirect(connection){
+ const control=connection.control;
+ const nonce=crypto.getRandomValues(new Uint8Array(16));
+ const started=performance.now();
+ await control.writeValueWithResponse(new Uint8Array([254,...nonce]));
+ const view=await control.readValue();
+ const data=new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
+ const additionalData=new Uint8Array([...utf8.encode('STA1'),...nonce]);
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData},connection.key,data.slice(12));
+ const [seq,revision,uptime_ms,ack,result,index,rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,temp,oled,nvs,slots]=JSON.parse(new TextDecoder().decode(plain));
+ if(performance.now()-started>2500||seq<=connection.seq)throw Error('Показания устарели.');
+ connection.seq=seq;connection.last=performance.now();
+ return {live:true,received:Date.now(),sample:{boot:connection.boot,seq,revision,uptime_ms,ack,result,
+  state:['stopped','playing','paused'][index],rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,
+  temp_c:temp===-1000?null:temp/10,oled_ok:!!oled,nvs_ok:!!nvs,slots,presets:slots.filter(Boolean).length}};
+}
+async function writeDirect(connection,body,sample){
+ if(connection.boot!==body.boot||performance.now()-connection.last>2600)throw Error('Показания устарели.');
+ const line=[body.boot,sample.seq,body.revision,sample.uptime_ms,body.action,
+  body.rpm??sample.rpm_tenths,body.seconds??sample.duration_s,body.slot||0].join(' ');
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:utf8.encode('CMD1')},connection.key,utf8.encode(line));
+ const data=new Uint8Array([...iv,...new Uint8Array(encrypted)]);
+ for(let offset=0;offset<data.length;offset+=19){
+  if(link!==connection)throw Error('Связь по Bluetooth прервалась.');
+  const index=(offset/19)|(offset+19>=data.length?128:0);
+  await connection.control.writeValueWithResponse(new Uint8Array([index,...data.slice(offset,offset+19)]));
+ }
+ return {seq:sample.seq};
+}
+async function startDirect(existing){
+ if(!navigator.bluetooth)return notify('Откройте страницу в Chrome на Android и включите Bluetooth.');
+ const ticket=existing?session:++session;
+ $('direct').disabled=$('useLocal').disabled=true;
+ try{
+  const service=existing?await bleDevice.gatt.getPrimaryService(serviceID):await connectBLE(ticket);
+  if(!service||ticket!==session)return;
+  const control=await service.getCharacteristic(serviceID.replace('1300','1303'));
+  const hello=await control.readValue();
+  if(hello.byteLength!==16)throw Error('Переподключите Bluetooth.');
+  const challenge=hex(new Uint8Array(hello.buffer,hello.byteOffset,16));
+  const result=await request('link',{challenge});
+  const key=await crypto.subtle.importKey('raw',unhex(result.key),'AES-GCM',false,['encrypt','decrypt']);
+  if(ticket!==session||!paired)return;
+  link={control,key,boot:challenge.slice(0,16),seq:0,last:0,chain:Promise.resolve()};
+  resetTransport();
+  $('wifiPassword').value=$('ssid').value='';$('networks').replaceChildren();$('setup').close();
+  notify('');poll();
+ }catch(e){
+  if(ticket!==session)return;
+  closeBluetooth();
+  const message='Не удалось подключиться по Bluetooth. Проверьте доступ к интернету на телефоне и выберите Agitator 01.';
+  if(existing)feedback(message);else notify(message);
+ }finally{$('direct').disabled=$('useLocal').disabled=false}
+}
+$('direct').onclick=()=>{
+ if(link){closeBluetooth();poll()}
+ else startDirect(false);
+};
+$('useLocal').onclick=()=>startDirect(true);
+setInterval(async()=>{
+ const active=link;
+ if(!active)return;
+ try{
+  const res=await request('session');
+  if(link===active&&!res.paired)lock();
+ }catch{/* An established local connection remains usable without the internet. */}
+},20000);
 function closeBluetooth(){
+ if(link){link=null;resetTransport()}
  session++;
  channel=null;
  $('wifiPassword').value='';
@@ -241,7 +335,7 @@ $('wifi').onclick=()=>{
  feedback(navigator.bluetooth?'':'Откройте страницу в Chrome на Android и включите Bluetooth.');
 };
 $('closeSetup').onclick=()=>$('setup').close();
-$('setup').onclose=closeBluetooth;
+$('setup').onclose=()=>{if(!link)closeBluetooth()};
 async function connectBLE(ticket){
  const device=await navigator.bluetooth.requestDevice({filters:[{services:[serviceID]}]});
  if(ticket!==session)return;
@@ -249,7 +343,7 @@ async function connectBLE(ticket){
  device.addEventListener('gattserverdisconnected',()=>{
   if(ticket!==session)return;
   const message='Связь по Bluetooth прервалась. Подключитесь заново.';
-  if(paired){closeBluetooth();feedback(message)}
+  if(paired){closeBluetooth();feedback(message);notify(message)}
   else{back();$('error').textContent=message}
  },{once:true});
  const server=await device.gatt.connect();
@@ -281,7 +375,7 @@ $('find').onclick=async()=>{
 const hex=data=>Array.from(data,v=>v.toString(16).padStart(2,'0')).join('');
 const unhex=text=>Uint8Array.from(text.match(/../g),v=>parseInt(v,16));
 function busyNetwork(busy){
- for(const id of ['scan','networks','ssid','wifiPassword','join'])$(id).disabled=busy;
+ for(const id of ['scan','networks','ssid','wifiPassword','join','useLocal'])$(id).disabled=busy;
 }
 function chooseNetwork(){
  const select=$('networks'),manual=select.selectedIndex===select.options.length-1;

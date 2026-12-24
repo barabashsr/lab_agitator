@@ -31,3 +31,7 @@
 #run,#age{font-size:12px}
 #status{letter-spacing:.04em}
 @media(max-width:375px){section,dialog{padding:14px}.controls button,#save,#load{font-size:14px;padding:10px 6px}#wifi span{display:none}.readouts b{font-size:6.25vw}.grid{gap:8px}}
+
+#direct{margin-bottom:10px;border-radius:14px}#direct.connected{color:#6ce4cc;border-color:#6ce4cc}
+#useLocal{margin-top:10px}
+#panel .instrument .split{gap:4px 8px}

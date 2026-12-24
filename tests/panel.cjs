@@ -44,6 +44,24 @@ let c;try {
   const sent=JSON.stringify([req.url(),req.headers(),req.postData()]);
   if(sent.includes(network)||sent.includes(password))leaked=true;
  });
+ const localNonce=Buffer.alloc(16,0x33);
+ const localKey=crypto.createHmac('sha256',seed).update('CTRL').update(localNonce).digest();
+ let localSequence=0;
+ await page.exposeFunction('bleSnapshot',request=>{
+  const snapshot=[++localSequence,s.revision,localSequence*1000,s.ack,s.result||'none',
+   ['stopped','playing','paused'].indexOf(s.state),s.rpm_tenths,s.duration_s,0,0,0,-1000,1,1,s.slots];
+  const iv=crypto.randomBytes(12);
+  const enc=crypto.createCipheriv('aes-256-gcm',localKey,iv);
+  enc.setAAD(Buffer.concat([Buffer.from('STA1'),Buffer.from(request)]));
+  return Array.from(Buffer.concat([iv,enc.update(JSON.stringify(snapshot)),enc.final(),enc.getAuthTag()]));
+ });
+ await page.exposeFunction('bleCommand',chunks=>{
+  const msg=Buffer.from(chunks.flatMap(v=>v.slice(1)));
+  const dec=crypto.createDecipheriv('aes-256-gcm',localKey,msg.subarray(0,12));
+  dec.setAAD(Buffer.from('CMD1'));dec.setAuthTag(msg.subarray(-16));
+  const command=Buffer.concat([dec.update(msg.subarray(12,-16)),dec.final()]).toString();
+  operate(command,true);
+ });
  await page.addInitScript(()=>{
   const uuid='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
   window.parts=[];
@@ -52,11 +70,21 @@ let c;try {
    writeValueWithResponse:async part=>{nonce=Array.from(part)},
    readValue:async()=>new DataView(Uint8Array.from([2,...await window.deviceProof(nonce)]).buffer)
   };
+  let frame=Array(16).fill(0x33),chunks=[];
+  const local={
+   readValue:async()=>new DataView(Uint8Array.from(frame).buffer),
+   writeValueWithResponse:async part=>{
+    if(part[0]===254){frame=await window.bleSnapshot(Array.from(part.slice(1)));return}
+    if(!(part[0]&127))chunks=[];
+    chunks.push(Array.from(part));
+    if(part[0]&128)await window.bleCommand(chunks);
+   }
+  };
   const ble={
    gatt:{connected:true,connect:async()=>ble,disconnect:()=>{}},
    addEventListener:()=>{},
    getPrimaryService:async id=>{if(id===uuid)return ble},
-   getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble;if(id===uuid.replace('1300','1302'))return proof},
+   getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble;if(id===uuid.replace('1300','1302'))return proof;if(id===uuid.replace('1300','1303'))return local},
    readValue:async()=>{
     if(index>=0){
      const n=index;index=-1;
@@ -125,8 +153,11 @@ let c;try {
  c.on('message',(topic,p,pk)=>{
   assert.equal(topic,base+'command'); assert(!pk.retain);assert.equal(pk.qos,0);
   if(p.toString()==='paired 098')return;
-  const [boot,seq,revision,time,action,rpm,seconds,slot]=p.toString().split(' ');
-  assert.equal(boot,s.boot);assert.equal(Number(revision),s.revision); messages++;
+  operate(p.toString(),false);
+ });
+ function operate(text,local){
+  const [boot,seq,revision,time,action,rpm,seconds,slot]=text.split(' ');
+  assert.equal(boot,local?localNonce.toString("hex").slice(0,16):s.boot);assert.equal(Number(revision),s.revision); messages++;
   if(action==='start'){s.rpm_tenths=+rpm;s.duration_s=+seconds;s.state='playing'}
   else if(action==='pause')s.state='paused';
   else if(action==='resume')s.state='playing';
@@ -135,8 +166,8 @@ let c;try {
   else if(action==='load'){[s.rpm_tenths,s.duration_s]=s.slots[+slot-1]}
   else if(action==='set'){s.rpm_tenths=+rpm;s.duration_s=+seconds}
   else throw Error(action);
-  s.ack=+seq;s.result='ok';s.revision++;sample()
- });
+  s.ack=+seq;s.result='ok';s.revision++;if(!local)sample()
+ }
  sample();const interval=setInterval(sample,1000);interval.unref();
  await page.waitForFunction(()=>!document.querySelector('#toggle').disabled,null,{timeout:6000});
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -164,7 +195,7 @@ let c;try {
   const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
   for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Команда выполнена'),null,{timeout:6500})
  }
- {
+ async function exercise(){
   await page.fill('#rpm','0,3');await page.fill('#time','00:00:10');
   await click('toggle',true);assert.equal(s.rpm_tenths,3);
   await click('toggle',false);assert.equal(s.state,'paused');
@@ -175,8 +206,18 @@ let c;try {
   await page.fill('#rpm','0.5');await click('set',true);assert.equal(s.rpm_tenths,5);
   assert.equal(messages,7);
  }
+ await exercise();
  clearInterval(interval);await c.endAsync();
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:6500});
  console.log('Verified login, MQTT, mobile layout, offline lock and simulated commands:',messages);
+ messages=0;s.ack=0;s.result='none';
+ await page.click('#direct');
+ await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
+ await page.context().setOffline(true);
+ await exercise();
+ assert.equal(messages,7);
+ await page.click('#direct');
+ await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:3000});
+ console.log('Direct encrypted BLE status, all seven commands with no HTTP or MQTT, and disconnect lock passed.');
 }finally{if(c?.connected)c.end(true);await browser.close()}
 })().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});
