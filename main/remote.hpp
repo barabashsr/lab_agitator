@@ -49,9 +49,9 @@ struct Remote {
         ack=c.seq;
         result="stale";
         if(now<c.sampled || now-c.sampled>4500 || !c.value.valid()) return false;
-        if(c.action!=Operation::Stop && c.action!=Operation::Pause) {
+        if(c.action!=Operation::Stop) {
             if(c.revision!=revision) return false;
-            if(busy || ui.edit || ui.menu!=Home) {result="panel"; return false;}
+            if(c.action!=Operation::Pause && (busy || ui.edit || ui.menu!=Home)) {result="panel"; return false;}
         }
         result="invalid";
         int slot=c.slot-1;

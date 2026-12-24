@@ -1,0 +1,59 @@
+"""Generate individual credentials and install only the remote MQTT profile over USB."""
+import argparse
+import csv
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+
+from provision import SIZE, install
+
+
+def create_keys(folder):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for name in ("operator", "device"):
+        path = folder / (name + ".txt")
+        if not path.exists():
+            with path.open("x") as f:
+                f.write(secrets.token_hex(32) + "\n")
+        secret = path.read_text().strip()
+        if len(secret) != 64 or not all(c in "0123456789abcdef" for c in secret):
+            raise ValueError(f"Bad key file {path}")
+        (folder / (name + ".sha256")).write_text(hashlib.sha256(secret.encode()).hexdigest() + "\n")
+    return (folder / "device.txt").read_text().strip()
+
+
+def build(folder, key):
+    with (folder / "network.csv").open("w", newline="") as f:
+        csv.writer(f).writerows([
+            ["key","type","encoding","value"], ["labnet","namespace","",""],
+            ["id","data","string","agitator-01"],
+            ["host","data","string","frigate.polzaoil.ru"],
+            ["port","data","u16",5443],
+            ["ntp","data","string","pool.ntp.org"],
+            ["token","data","string",key],
+        ])
+    result = subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate",
+                             "network.csv", "network.bin", hex(SIZE)], cwd=folder, capture_output=True)
+    image = folder / "network.bin"
+    if result.returncode or not image.exists() or image.stat().st_size != SIZE or key.encode() not in image.read_bytes():
+        raise ValueError("Remote profile generation failed")
+    return image
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keys", type=Path, default=Path.home()/".config/lab/agitator-01")
+    parser.add_argument("--port", help="Omit to prepare server hashes only. Disconnect VMOT before flashing.")
+    opts = parser.parse_args()
+    key = create_keys(opts.keys)
+    with tempfile.TemporaryDirectory() as work:
+        image = build(Path(work), key)
+        if opts.port:
+            install(Path(work), opts.port, image)
+        else:
+            print("Remote profile validated. No device accessed. Keys in", opts.keys)

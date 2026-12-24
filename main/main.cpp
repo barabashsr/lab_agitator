@@ -1,6 +1,7 @@
 #include "display.hpp"
 #include "motion.hpp"
 #include "telemetry.hpp"
+#include "pairing.hpp"
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "driver/i2c_master.h"
@@ -264,6 +265,10 @@ extern "C" void app_main() {
     configASSERT(frames && displayResults && reports);
     BaseType_t created=xTaskCreate(displayTask,"oled",4096,nullptr,2,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    if(storageOK && low(cfg::push)) {
+        vTaskDelay(pdMS_TO_TICKS(350));
+        if(low(cfg::push)) pairWifi(frames);
+    }
     created=xTaskCreate(reportTask,"status",4096,nullptr,1,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     if(storageOK) {
@@ -287,6 +292,7 @@ extern "C" void app_main() {
     int64_t last=esp_timer_get_time()/1000, redraw=0, until=0;
     int64_t reportAt=last+1000;
     uint32_t runNumber=0;
+    lab::Remote remote;
     State previous=Stopped;
     int64_t nextSample=0;
     int detents=0;
@@ -306,7 +312,8 @@ extern "C" void app_main() {
         bool input=button!=Button::None || click!=Button::None;
         bool report=ready!=online || expired || ended || now>=reportAt;
         bool allowTurn=false;
-        if(!ready || !online || expired || ended) {
+        const bool blocked=!ready || !online || expired || ended;
+        if(blocked) {
             ui.stop();
             if(ready) {
                 start.requireRelease();
@@ -340,10 +347,28 @@ extern "C" void app_main() {
         }
         if(!allowTurn) encoder.sum=0;
         report=report || input;
+        if(input || blocked) remote.changed();
+        lab::Command command;
+        bool received=lab::take(command);
+        bool accepted=false;
+        if(received && !blocked) {
+            accepted=remote.apply(ui,command,now,input || low(cfg::start) || low(cfg::push) ||
+                                  push.down || start.down);
+            if(accepted) {
+                if(command.action==lab::Operation::Stop || command.action==lab::Operation::Load) {
+                    start.requireRelease();
+                    push.requireRelease();
+                }
+                notice="REMOTE"; until=now+1200;
+            }
+            input=report=true;
+        }
         online=ready;
         drive(ui.target(),now);
         if(ui.pendingSave>=0) {
-            notice=saveSlot()?"SAVED":"SAVE ERROR"; until=now+1200;
+            bool saved=saveSlot();
+            if(accepted && !saved) remote.result="storage";
+            notice=saved?"SAVED":"SAVE ERROR"; until=now+1200;
         }
         bool ok;
         if(autosave.writing && xQueueReceive(saveResults,&ok,0)) {
@@ -356,13 +381,19 @@ extern "C" void app_main() {
         const bool transition=previous!=ui.state;
         if(transition && previous==Stopped && ui.state==Playing) ++runNumber;
         previous=ui.state;
-        const bool sample=transition || now>=nextSample;
+        const bool sample=transition || received || now>=nextSample;
         if(temperatures && (report || sample || now>=redraw)) xQueueReceive(temperatures,&temperature,0);
         int presets=0;
         if(report || sample) for(bool used:ui.used) presets+=used;
         if(sample) {
-            lab::offer({now,ui.runtime,ui.elapsed,runNumber,pulses,ui.state,ui.value,
-                        temperature.at(now),presets,ready,storageOK});
+            lab::Sample snapshot{now,ui.runtime,ui.elapsed,runNumber,pulses,ui.state,ui.value,
+                                 temperature.at(now),presets,ready,storageOK};
+            snapshot.panel={remote.revision,remote.ack,remote.result};
+            for(int i=0;i<cfg::presetCount;++i) {
+                snapshot.panel.slots[i]=ui.slots[i];
+                snapshot.panel.occupied[i]=ui.used[i];
+            }
+            lab::offer(snapshot);
             nextSample=now+1000;
         }
         if(report) {

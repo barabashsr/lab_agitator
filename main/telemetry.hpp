@@ -1,6 +1,7 @@
 #pragma once
 #include "control.hpp"
 #include "temperature.hpp"
+#include "remote.hpp"
 #include <cinttypes>
 #include <cstdio>
 
@@ -13,6 +14,7 @@ struct Sample {
     Setting setting;
     int temperature, presets;
     bool oled, storage;
+    Panel panel{};
 };
 
 inline bool validId(const char *id) {
@@ -26,11 +28,12 @@ inline bool validId(const char *id) {
 }
 
 struct Topics {
-    char state[64], availability[64];
+    char state[64], availability[64], command[64];
     bool init(const char *id) {
         if(!validId(id)) return false;
         snprintf(state,sizeof(state),"lab/v1/agitator/%s/state",id);
         snprintf(availability,sizeof(availability),"lab/v1/agitator/%s/availability",id);
+        snprintf(command,sizeof(command),"lab/v1/agitator/%s/command",id);
         return true;
     }
 };
@@ -50,10 +53,27 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
         id,boot,sequence,unixMs,s.uptime,s.run,state,s.setting.speed,s.setting.seconds,
         s.intervalElapsed,s.active,s.temperature==Temperature::unavailable?"null":temp,
         s.pulses,s.presets,s.oled?"true":"false",s.storage?"true":"false");
-    return n>0 && size_t(n)<len;
+    if(n<=0 || size_t(n)>=len) return false;
+    if(!s.panel.revision) return true;
+    size_t pos=n-1;
+    auto add=[&](const char *fmt,auto... args) {
+        int size=snprintf(out+pos,len-pos,fmt,args...);
+        if(size<0 || size_t(size)>=len-pos) return false;
+        pos+=size;
+        return true;
+    };
+    if(!add(",\"revision\":%" PRIu32 ",\"ack\":%" PRIu32 ",\"result\":\"%s\",\"slots\":[",
+            s.panel.revision,s.panel.ack,s.panel.result)) return false;
+    for(int i=0;i<cfg::presetCount;++i) {
+        if(i && !add("%s",",")) return false;
+        if(!s.panel.occupied[i]) {if(!add("%s","null")) return false;}
+        else if(!add("[%d,%d]",s.panel.slots[i].speed,s.panel.slots[i].seconds)) return false;
+    }
+    return add("%s","]}");
 }
 
-// The device has no MQTT command or subscription interface.
+// Only the explicitly provisioned WebSocket profile accepts commands.
+bool take(Command &command);
 void start();
 void offer(const Sample &sample);
 const char *status();

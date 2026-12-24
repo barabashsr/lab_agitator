@@ -1,5 +1,6 @@
 #include "telemetry.hpp"
 #include "esp_check.h"
+#include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -28,12 +29,15 @@ namespace lab {
 namespace {
 constexpr auto tag="labnet";
 constexpr EventBits_t retry=BIT0, ipReady=BIT1, clockReady=BIT2, brokerReady=BIT3;
-QueueHandle_t samples;
+QueueHandle_t samples, commands;
 EventGroupHandle_t events;
 std::atomic<const char *> link{"off"};
 struct Config {
     char id[33],host[128],ntp[128],ssid[33],pass[64];
     char ca[4096],cert[4096],key[4096];
+    bool web=false;
+    char token[80];
+    uint64_t boot=0;
     uint16_t port;
     Topics topics;
 };
@@ -50,10 +54,12 @@ bool load(Config &c) {
         size_t size=sizeof(dest);
         return nvs_get_str(nvs,key,dest,&size)==ESP_OK && size>1;
     };
+    c.web=read("token",c.token);
     bool valid=read("id",c.id) && c.topics.init(c.id) && read("host",c.host) &&
-               read("ntp",c.ntp) && read("ssid",c.ssid) && read("pass",c.pass) &&
-               strlen(c.pass)>=8 && read("ca",c.ca) && read("cert",c.cert) &&
-               read("key",c.key) && nvs_get_u16(nvs,"port",&c.port)==ESP_OK && c.port;
+               read("ntp",c.ntp) && nvs_get_u16(nvs,"port",&c.port)==ESP_OK && c.port;
+    if(c.web) valid=valid && strlen(c.token)==64;
+    else valid=valid && read("ssid",c.ssid) && read("pass",c.pass) &&
+               strlen(c.pass)>=8 && read("ca",c.ca) && read("cert",c.cert) && read("key",c.key);
     nvs_close(nvs);
     return valid;
 }
@@ -67,13 +73,22 @@ void wifiEvent(void*,esp_event_base_t base,int32_t id,void*) {
     }
 }
 void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
+    auto event=static_cast<esp_mqtt_event_handle_t>(data);
+    auto &c=*static_cast<Config*>(arg);
     if(id==MQTT_EVENT_CONNECTED) {
-        auto event=static_cast<esp_mqtt_event_handle_t>(data);
-        auto &c=*static_cast<Config*>(arg);
+        if(c.web) esp_mqtt_client_subscribe(event->client,c.topics.command,0);
         esp_mqtt_client_publish(event->client,c.topics.availability,"online",0,1,1);
         xEventGroupSetBits(events,brokerReady);
     } else if(id==MQTT_EVENT_DISCONNECTED) {
         xEventGroupClearBits(events,brokerReady);
+        if(commands) xQueueReset(commands);
+    } else if(id==MQTT_EVENT_DATA && c.web && !event->retain && !event->dup &&
+              event->qos==0 && !event->current_data_offset &&
+              event->data_len==event->total_data_len && event->topic &&
+              size_t(event->topic_len)==strlen(c.topics.command) &&
+              !memcmp(event->topic,c.topics.command,event->topic_len)) {
+        Command command;
+        if(decode(event->data,event->data_len,c.boot,command)) xQueueSend(commands,&command,0);
     }
 }
 esp_err_t initWifi(const Config &c) {
@@ -88,8 +103,13 @@ esp_err_t initWifi(const Config &c) {
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,
                          wifiEvent,nullptr),tag,"IP handler");
     wifi_config_t wifi{};
-    memcpy(wifi.sta.ssid,c.ssid,strlen(c.ssid));
-    memcpy(wifi.sta.password,c.pass,strlen(c.pass));
+    if(c.web) {
+        ESP_RETURN_ON_ERROR(esp_wifi_get_config(WIFI_IF_STA,&wifi),tag,"saved Wi-Fi");
+        if(!wifi.sta.ssid[0]) {link="pair"; return ESP_ERR_NOT_FOUND;}
+    } else {
+        memcpy(wifi.sta.ssid,c.ssid,strlen(c.ssid));
+        memcpy(wifi.sta.password,c.pass,strlen(c.pass));
+    }
     wifi.sta.threshold.authmode=WIFI_AUTH_WPA2_PSK;
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA),tag,"Wi-Fi station mode");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA,&wifi),tag,"Wi-Fi config");
@@ -105,11 +125,19 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
     esp_mqtt_client_config_t options{};
     options.broker.address.hostname=c.host;
     options.broker.address.port=c.port;
-    options.broker.address.transport=MQTT_TRANSPORT_OVER_SSL;
-    options.broker.verification.certificate=c.ca;
     options.credentials.client_id=c.id;
-    options.credentials.authentication.certificate=c.cert;
-    options.credentials.authentication.key=c.key;
+    if(c.web) {
+        options.broker.address.transport=MQTT_TRANSPORT_OVER_WSS;
+        options.broker.address.path="/agitator/mqtt";
+        options.broker.verification.crt_bundle_attach=esp_crt_bundle_attach;
+        options.credentials.username=c.id;
+        options.credentials.authentication.password=c.token;
+    } else {
+        options.broker.address.transport=MQTT_TRANSPORT_OVER_SSL;
+        options.broker.verification.certificate=c.ca;
+        options.credentials.authentication.certificate=c.cert;
+        options.credentials.authentication.key=c.key;
+    }
     options.session.last_will={c.topics.availability,"offline",0,1,1};
     options.session.keepalive=15;
     options.network.reconnect_timeout_ms=5000;
@@ -128,8 +156,7 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
 
 void run(Config &c) {
     if(initWifi(c)!=ESP_OK) return;
-    uint64_t boot;
-    esp_fill_random(&boot,sizeof(boot));
+    esp_fill_random(&c.boot,sizeof(c.boot));
     uint32_t sequence=0;
     esp_mqtt_client_handle_t mqtt=nullptr;
     int64_t nextWifi=0;
@@ -165,8 +192,9 @@ void run(Config &c) {
         timeval tv;
         gettimeofday(&tv,nullptr);
         int64_t unixMs=int64_t(tv.tv_sec)*1000+tv.tv_usec/1000-(now-sample.uptime);
-        char payload[512];
-        if(encode(payload,sizeof(payload),sample,c.id,boot,++sequence,unixMs)) {
+        char payload[768];
+        if(!c.web) sample.panel.revision=0;
+        if(encode(payload,sizeof(payload),sample,c.id,c.boot,++sequence,unixMs)) {
             // Live snapshots only. No queue of stale history on reconnect.
             esp_mqtt_client_publish(mqtt,c.topics.state,payload,0,0,0);
         }
@@ -174,8 +202,10 @@ void run(Config &c) {
 }
 void worker(void *arg) {
     run(*static_cast<Config*>(arg));
-    link="fault";
-    ESP_LOGE(tag,"Telemetry stopped. Local controls remain available.");
+    if(strcmp(link.load(),"pair")) {
+        link="fault";
+        ESP_LOGE(tag,"Telemetry stopped. Local controls remain available.");
+    }
     vTaskDelete(nullptr);
 }
 }
@@ -184,11 +214,16 @@ void start() {
     static Config config{};
     link="fault";
     if(!load(config)) return;
+    if(config.web && !(commands=xQueueCreate(2,sizeof(Command)))) return;
     samples=xQueueCreate(1,sizeof(Sample));
     events=xEventGroupCreate();
     if(!samples || !events) return;
     link="wifi";
-    if(xTaskCreate(worker,"telemetry",6144,&config,1,nullptr)!=pdPASS) link="fault";
+    if(xTaskCreate(worker,"telemetry",8192,&config,1,nullptr)!=pdPASS) link="fault";
+}
+bool take(Command &command) {
+    return commands && (xEventGroupGetBits(events)&brokerReady) &&
+           xQueueReceive(commands,&command,0)==pdTRUE;
 }
 void offer(const Sample &sample) {
     if(samples) xQueueOverwrite(samples,&sample);
