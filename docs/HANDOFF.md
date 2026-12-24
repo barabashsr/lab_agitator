@@ -2,21 +2,20 @@
 
 ## Current state
 
-The firmware builds for ESP32-C3 SuperMini. **No device was erased or flashed.** macOS enumerated an Espressif USB JTAG/serial device at /dev/cu.usbmodem1101, VID 303A and PID 1001. Both the cu and tty endpoints returned Operation not permitted in the Work session. USB enumeration alone does not establish chip model, flash size or firmware state.
+**Board identified, flash pending.** Local serial access now works. With USB only, `./tools/device.sh check` at `/dev/cu.usbmodem1101` identified an ESP32-C3 QFN32 revision 0.4, embedded 4 MB XMC flash, 40 MHz crystal and native USB Serial/JTAG. The hardware address reported by esptool matched the USB serial number. The board was then disconnected for OLED and encoder wiring. No erase, write or motor start was requested by the check.
 
-The user authorized replacing the existing firmware. The project is in /Users/sergeybarabash/robo/lab_agitator on the Mac. The changes are in the working tree. Open that same directory in a local Codex chat to continue. No dependency on this conversation is needed to rebuild.
+The user authorized replacing the existing firmware and requested incremental commits. Use the SuperMini profile with GPIO20 for Start/Stop. Keep VMOT disconnected during USB setup. Do not start the motor remotely.
 
-## What was completed
+## Implementation and checks
 
-- Selected the user's layout A, speed first, with a two-second value reset and dedicated Start/Stop. [Operator guide](controls.md), [interactive simulation](agitator.html) and [screens](oled.png).
-- Implemented native ESP-IDF firmware for signed speed, live time and speed adjustment, pause, continuous runs, progress, countdown completion and five NVS presets. [Firmware details](firmware.md).
-- Confirmed SuperMini, 1/16 and a Pololu-style STEP/DIR carrier with the user. The exact chip, motor step angle, winding current, encoder detents and real panel address still need bench confirmation. Assumptions are 1.8°, active-low enable, four encoder transitions and the 2.42-inch SSD1309 identified in the user's photo.
-- Built the default profile with ESP-IDF 5.4. The final app was 224256 bytes (0x36c00). esptool reported a valid checksum and validation hash. The optional DevKit profile was not built.
-- Passed host C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer and initial JavaScript simulator checks. The device helper passed shell syntax checking and detected the USB device. Serial access failed before a write. No hardware tests have passed yet.
+- [Layout A](controls.md) uses signed RPM first, live speed and time edits, two-second reset, dedicated Start/Stop, pause, countdown, continuous mode and five NVS presets. [Simulator](agitator.html) · [Screens](oled.png).
+- The firmware now requires a fresh press after timeout or display recovery. Loss of a frame transfer or 250 ms without a fresh frame stops the run. [Read-only USB diagnostics](firmware.md#usb-status) report panel address, buttons, encoder detents, storage, timer and driver outputs.
+- ESP-IDF 5.4 built the SuperMini image from `a0155ad` (225776 bytes). The image checksum and validation hash passed. The optional DevKit profile built separately in `build-devkit/` and must stay off the SuperMini.
+- Host C++ tests passed under AddressSanitizer and UndefinedBehaviorSanitizer. The USB reader passed unit tests and simulated serial checks, including restart, stalled timer, GPIO fault, OLED loss and counter rollover. The simulator passed the panel sequence, pause and timeout. These checks do not establish that the peripherals work on the bench.
 
 ## Continue here
 
-1. Review [wiring](wiring.md). Keep VMOT disconnected during USB setup. Check that the selected port belongs to this board. Do not start the motor remotely.
-2. Run `./tools/device.sh check` and `./tools/device.sh flash` from the repository root with local serial access. Rebuild first if sources changed or build/ is missing. The helper uses the default SuperMini build. The generated images are ignored by Git.
-3. Confirm STOPPED at zero RPM, readable OLED, correct encoder direction and click count, two-second reset, and Start/Stop response. Save and reload a preset after a power cycle. Check timed runs, live edits, pause, reset and timeout with the motor supply still off.
-4. Identify the driver chip before strapping 1/16. Verify logic levels, motor current limit, winding pairs, enable polarity and mechanical guarding. Then follow the unloaded tests in the wiring guide. Record actual results here.
+1. After USB reconnection, verify the board identity again and run [the flash procedure](firmware.md#flashing-the-supermini) from the repository root. Rebuild if sources have changed. The helper uses `build/` and does not request a full erase.
+2. Run `./tools/device.sh idle`, then `./tools/device.sh monitor`. Follow the [OLED and encoder test](wiring.md#oled-and-encoder-first). Record the detected address, actual screen appearance, detents, reset and save/load after a power cycle.
+3. With the Start/Stop button fitted and VMOT still off, check timed runs, live edits, pause, stop from a submenu and timeout. Verify no restart after power cycling.
+4. The intended setup uses 1/16 microstepping and a Pololu-style STEP/DIR carrier. Identify the exact driver before setting jumpers. Confirm step angle, winding pairs, current limit, logic levels, enable polarity and mechanical guarding. The defaults assume 1.8°, active-low enable, four encoder transitions and the pictured 2.42-inch SSD1309. Follow the [unloaded tests](wiring.md#driver-and-motor) with the wire removed.
