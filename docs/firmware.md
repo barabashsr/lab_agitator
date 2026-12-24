@@ -49,6 +49,15 @@ The display uses I²C0 at 400 kHz and probes 0x3C then 0x3D. A separate task rec
 
 ## USB status
 
+After flashing, leave the motor power disconnected and the controls untouched. Run the idle check before editing any values. The monitor continues until Ctrl+C. Both commands accept an optional port and listen without requesting a reset.
+
+```bash
+./tools/device.sh idle
+./tools/device.sh monitor
+```
+
+The idle check looks for at least four seconds of stopped, zeroed status, released switches, a working NVS handle, disabled EN, low STEP, no pulses since boot and a timer callback rate within 5% of 20 kHz. A bare board can pass with `oled=offline`. With a panel fitted, also verify a stable `0x3C` or `0x3D` and inspect the screen.
+
 A low-priority task prints status over the [ESP-IDF secondary console](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-guides/usb-serial-jtag-console.html) on input and state changes, every two seconds at rest and every second during a run. USB provides no commands to start or change motion. The queue retains only the newest report so a slow reader can miss intermediate events.
 
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
@@ -78,6 +87,7 @@ GPTimer requests a 20 kHz interrupt. The accumulator emits a one-tick STEP pulse
 clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Imain tests/check.cpp -o /tmp/check-agitator
 /tmp/check-agitator
 bash -n tools/device.sh
+python -m unittest discover -s tests
 python -m esptool --chip esp32c3 image_info build/lab_agitator.bin
 ```
 

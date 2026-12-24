@@ -1,0 +1,65 @@
+"""Listen to the agitator without sending commands or requesting a reset."""
+import re
+import sys
+import time
+
+import serial
+
+
+def check_idle(fields, previous):
+    expected = dict(state="STOPPED", rpm="0.0", time="00:00:00", nvs="ready",
+                    push="0", start="0", en="1", step="0", pulses="0")
+    for key, value in expected.items():
+        if fields.get(key) != value:
+            raise ValueError(f"Expected {key}={value}, got {fields.get(key)}")
+    if fields.get("oled") not in ("0x3C", "0x3D", "offline"):
+        raise ValueError("Missing or invalid OLED status")
+    ms, ticks = int(fields["ms"]), int(fields["ticks"])
+    if previous:
+        if previous["oled"] != fields["oled"]:
+            raise ValueError("OLED status changed during the test")
+        elapsed = ms - int(previous["ms"])
+        count = (ticks - int(previous["ticks"])) % (1 << 32)
+        if elapsed <= 0 or abs(count - 20 * elapsed) > max(40, elapsed):
+            raise ValueError(f"Unexpected timer rate or restart ({count} ticks in {elapsed} ms)")
+
+
+def listen(port, idle):
+    previous = None
+    first_ms = None
+    deadline = time.monotonic() + 12
+    while not idle or time.monotonic() < deadline:
+        raw = port.readline()
+        if not raw:
+            continue
+        line = raw.decode(errors="replace").rstrip()
+        print(line, flush=True)
+        if not idle or "agitator: ms=" not in line:
+            continue
+        fields = dict(re.findall(r"(\w+)=([\w:+.*-]+)", line))
+        check_idle(fields, previous)
+        previous = fields
+        ms = int(fields["ms"])
+        if first_ms is None:
+            first_ms = ms
+        if ms - first_ms >= 4000:
+            panel = fields["oled"]
+            if panel == "offline":
+                panel = "offline (controls locked)"
+            print(f"Idle check passed. OLED {panel}.")
+            return
+    raise ValueError("No complete four-second status window within 12 seconds")
+
+
+if __name__ == "__main__":
+    try:
+        with serial.Serial(port=None, baudrate=115200, timeout=0.5) as device:
+            device.dtr = device.rts = False
+            device.port = sys.argv[2]
+            device.open()
+            device.reset_input_buffer()
+            listen(device, sys.argv[1] == "idle")
+    except KeyboardInterrupt:
+        pass
+    except (serial.SerialException, KeyError, ValueError) as error:
+        sys.exit(f"USB status check failed: {error}")

@@ -3,7 +3,7 @@
 set -eo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-check}
-case "$mode" in check|flash) ;; *) echo "Usage: $0 [check|flash] [port]" >&2; exit 2;; esac
+case "$mode" in check|flash|monitor|idle) ;; *) echo "Usage: $0 [check|flash|monitor|idle] [port]" >&2; exit 2;; esac
 python_bin="${IDF_PYTHON_ENV_PATH:-$HOME/.espressif/python_env/idf5.4_py3.14_env}/bin/python"
 if [[ ! -x "$python_bin" ]]; then python_bin=python3; fi
 if [[ -n "$2" ]]; then
@@ -17,6 +17,9 @@ if len(ports)!=1:
 print(ports[0])
 PY
 )
+fi
+if [[ "$mode" == monitor || "$mode" == idle ]]; then
+    exec "$python_bin" tools/status.py "$mode" "$port"
 fi
 tool=("$python_bin" -m esptool --chip esp32c3 --port "$port")
 echo "Checking $port. Keep motor power disconnected."
