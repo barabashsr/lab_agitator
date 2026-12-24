@@ -12,6 +12,7 @@ button:hover{background:#465359}#start{background:#9df0af;color:#132119;font-wei
 
 <label>Try a scenario <select id="demo"><option>Stopped at zero</option><option>Timed run</option><option>Paused</option><option>Continuous reverse</option><option>24 h 34 min reset</option><option>Last saved settings</option></select></label>
 <label>Probe °C <input id="probe" type="number" step="0.1" min="-55" max="125" value="23.5" placeholder="Offline"></label>
+<label>Connection <select id="link"><option>Offline</option><option>Wi-Fi only</option><option>Online</option></select></label>
 <section><canvas id="oled" width="128" height="64"></canvas></section>
 <button id="down">↶ −</button><button id="push" style="touch-action:none;user-select:none">Encoder</button><button id="up">↷ +</button>
 <button id="start" style="touch-action:none;user-select:none">Start</button>
@@ -35,7 +36,24 @@ function screen(){
    x+=k
   }x+=k}
  }
+ if(pairUntil){
+  label('ONLINE PAIRING',64,2,1,.5)
+  label('012345',11,16,3)
+  label('EXPIRES IN '+Math.ceil((pairUntil-performance.now())/1000)+' S',64,43,1,.5)
+  label('CLICK TO CANCEL',64,55,1,.5)
+  return pixels
+ }
  box(0,0,128,11)
+ const level=$('link').selectedIndex
+ if(!level){
+  for(let i=0;i<7;i++){box(60+i,2+i,1,1,0);box(66-i,2+i,1,1,0)}
+ }else{
+  box(63,8,1,1,0);box(62,5,3,1,0);box(60,6,2,1,0);box(65,6,2,1,0)
+  if(level===2){
+   box(61,2,5,1,0);box(60,3,1,1,0);box(66,3,1,1,0)
+   box(59,4,1,1,0);box(67,4,1,1,0)
+  }
+ }
  if(state===1){for(let i=0;i<7;i++)box(3,2+i,7-2*Math.abs(i-3),1,0)}
  else if(state===2){box(3,2,2,7,0);box(7,2,2,7,0)}
  else box(3,2,7,7,0)
@@ -121,9 +139,10 @@ function autoSave(){
  draw()
 }
 let state,rpm,duration,elapsed,runtime,field,edit,draft,last,menu,slot=0,choice,timer
-let runTimer=null,playOnRelease=false
+let pairUntil=0,runTimer=null,playOnRelease=false
 let lastTurn=-Infinity,previousDir=0,streak=0,changed=false
 function home(){
+ pairUntil=0
  cancelHold()
  menu=choice=field=0
  edit=changed=false
@@ -143,13 +162,14 @@ function draw(){
  const ctx=$('oled').getContext('2d'),img=ctx.createImageData(128,64)
  screen().forEach((v,i)=>img.data.set(v?[102,255,124,255]:[3,8,6,255],4*i))
  ctx.putImageData(img,0,0)
- $('info').textContent=(menu===4?'STOP+LOAD ends this run and clears its progress.':
+ $('info').textContent=(pairUntil?'Demo code only. Click the encoder to cancel.':
+ menu===4?'STOP+LOAD ends this run and clears its progress.':
  menu?'Turn to choose, then press to confirm.':
- field===2?'Press to browse ten presets.':field===3?'Press to '+(state===1?'pause.':'resume.'):
+ field===2?(!state&&$('link').selectedIndex===2?'Click to browse presets. Hold for two seconds to see a demo pairing code.':'Press to browse ten presets.'):field===3?'Press to '+(state===1?'pause.':'resume.'):
  edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Press to finish.':
  'Turn to select RPM, time or presets. Press to edit.'+(!rpm&&state!==1?' Set a nonzero speed to run.':''))+
  (persistent?'':' Storage unavailable. Changes may be lost on reload.')
- $('start').textContent=['Start','Pause','Resume'][state]
+ $('start').textContent=pairUntil?'Cancel':['Start','Pause','Resume'][state]
 }
 function stop(){home();state=runtime=elapsed=0;draw()}
 function sync(){
@@ -167,6 +187,10 @@ function setSpeed(r){
  rpm=Math.max(-999,Math.min(999,r))
 }
 function reset(){
+ if(pairUntil){pairUntil=0;draw();return}
+ if(!state&&!menu&&field===2&&$('link').selectedIndex===2){
+  pairUntil=performance.now()+120000;draw();return
+ }
  if(!sync()||menu||field>1)return
  if(field===0)setSpeed(0)
  else duration=draft=elapsed=0
@@ -179,7 +203,7 @@ function options(){
  return slots[slot]?['LOAD','SAVE','BACK']:['SAVE','BACK']
 }
 function turn(d){
- if(!d||timer||runTimer!==null||!sync())return
+ if(pairUntil||!d||timer||runTimer!==null||!sync())return
  if(menu===1){
   const count=slots.length+1
   slot=(slot+d+count)%count
@@ -225,6 +249,7 @@ function presetPress(){
  home()
 }
 function press(){
+ if(pairUntil){pairUntil=0;draw();return}
  if(!sync())return
  if(menu)presetPress()
  else if(field===2){menu=1;choice=0}
@@ -248,6 +273,7 @@ function cancelRun(){
  playOnRelease=false
 }
 function runDown(){
+ if(pairUntil){pairUntil=0;cancelHold();draw();return}
  if(runTimer!==null||!sync())return
  cancelHold()
  playOnRelease=state!==1&&!menu
@@ -286,6 +312,7 @@ $('start').onclick=e=>{if(e.detail===0&&runTimer===null){runDown();runUp()}}
 $('up').onclick=()=>turn(1);$('down').onclick=()=>turn(-1)
 $('demo').onchange=demo
 $('probe').oninput=draw
+$('link').onchange=()=>{pairUntil=0;draw()}
 $('oled').onwheel=e=>{e.preventDefault();turn(Math.sign(-e.deltaY))}
 document.onkeydown=e=>{
  if(['SELECT','INPUT'].includes(e.target.tagName))return
@@ -296,7 +323,11 @@ document.onkeyup=e=>{
  if(e.key==='Enter')release()
  if(e.key===' ')runUp()
 }
-setInterval(()=>{if(state===1&&sync())draw();autoSave()},200)
+setInterval(()=>{
+ if(pairUntil){if(performance.now()>=pairUntil)pairUntil=0;draw()}
+ if(state===1&&sync())draw()
+ autoSave()
+},200)
 $('demo').selectedIndex=savedSettings.rpm||savedSettings.duration?5:0
 demo()
 </script>
