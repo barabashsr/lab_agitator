@@ -8,10 +8,11 @@
 namespace cfg {
 #if defined(AGITATOR_XIAO_C6)
 // Seeed XIAO ESP32-C6. These are GPIO numbers, not printed D numbers.
-constexpr int sda=22, scl=23;              // D4, D5
-constexpr int enable=-1, step=0, dir=1;    // D0, D1
-constexpr int start=2, oneWire=21;         // D2, D3
-constexpr int encA=19, encB=20, push=18;   // D8, D9, D10
+// Match the existing harness with the power pins aligned. SDA moves to D8.
+constexpr int sda=19, scl=17;              // D8, D7
+constexpr int enable=-1, step=20, dir=18;  // D9, D10
+constexpr int start=23, oneWire=21;        // D5, D3
+constexpr int encA=0, encB=1, push=2;      // D0, D1, D2
 constexpr int edgesPerClick=2;
 constexpr int rfPower=3, rfSelect=14;
 #ifdef AGITATOR_EXTERNAL_ANTENNA

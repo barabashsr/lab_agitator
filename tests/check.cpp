@@ -4,13 +4,20 @@
 #include <cstdio>
 #include <limits>
 
-// Keep the two physical harnesses distinct, including the switch on GPIO10.
+// Check raw GPIOs for each harness. XIAO D8 is SDA and D7 is SCL.
+#ifdef AGITATOR_XIAO_C6
+static_assert(cfg::sda==19 && cfg::scl==17 && cfg::step==20 && cfg::dir==18);
+static_assert(!cfg::switchedEnable && cfg::encA==0 && cfg::encB==1 &&
+              cfg::push==2 && cfg::start==23 && cfg::oneWire==21);
+static_assert(cfg::rfPower==3 && cfg::rfSelect==14 && cfg::edgesPerClick==2);
+#else
 static_assert(cfg::sda==0 && cfg::scl==1 && cfg::step==3 && cfg::dir==4);
 #ifdef AGITATOR_DEVKIT
 static_assert(cfg::enable==5 && cfg::encA==6 && cfg::encB==7 && cfg::push==10 && cfg::start==18 && cfg::oneWire<0);
 #else
 static_assert(!cfg::switchedEnable && cfg::encA==5 && cfg::encB==6 &&
               cfg::push==7 && cfg::start==10 && cfg::oneWire==20);
+#endif
 #endif
 
 static void tapRun(Controller &c) {

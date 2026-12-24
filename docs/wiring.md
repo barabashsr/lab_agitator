@@ -1,8 +1,37 @@
 # Wiring and commissioning
 
-Use the numbers printed on the **ESP32-C3 SuperMini**. They are GPIO numbers, independent of the order of the headers. Disconnect USB and motor power before rewiring. The [firmware configuration](../main/config.hpp) is the source of truth.
+Disconnect USB and motor power before rewiring. The [firmware configuration](../main/config.hpp) is the source of truth.
+
+## Seeed XIAO ESP32-C6
+
+**Use the D labels on this board.** Its pad order and GPIO mapping differ from the [C3 SuperMini](#all-connections). The XIAO has an active antenna switch on GPIO3 and GPIO14. The firmware reserves both. The table follows the [Seeed header map and antenna instructions](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/).
+
+| XIAO pad | GPIO | Connection | Old C3 GPIO |
+|---|---:|---|---:|
+| D10 | 18 | A4988 DIR, 10 kΩ to ground | 4 |
+| D9 | 20 | A4988 STEP, 10 kΩ to ground | 3 |
+| D8 | 19 | OLED SDA | 0 |
+| D7 | 17 | OLED SCL / SCK | 1 |
+| D0 | 0 | Encoder CLK / A | 5 |
+| D1 | 1 | Encoder DT / B | 6 |
+| D2 | 2 | Encoder SW to GND | 7 |
+| D3 | 21 | Optional DS18B20 DQ, 4.7 kΩ to 3V3 | 20 |
+| D4 | 22 | Spare | — |
+| D5 | 23 | Start/Stop button to GND | 10 |
+| D6 | 16 | Leave UART TX free | — |
+
+**Transferring the existing harness.** With all power disconnected, align the 5V, GND and 3V3 labels and check both rows against the table. The XIAO has seven positions on each side. If the rows line up with the [SuperMini headers](https://www.makerguides.com/wp-content/uploads/2025/04/ESP32-C3-SuperMini-Manual.pdf#page=2), move only the OLED SDA wire from the old GPIO0 position to the formerly empty GPIO2 position (XIAO D8). SCL stays in the old GPIO1 position (D7). Leave the two unmatched end positions empty. If a probe is installed, move its data wire and pull-up to D3. Leave D6 free. D7 supplies the I²C clock, so keep external serial devices disconnected and use USB for diagnostics.
+
+Use 3V3 for compatible logic modules and a common ground. The three encoder inputs and Start/Stop use internal pull-ups. Follow the [A4988 connections](#a4988-connections) for the supply, EN, microsteps, RESET and SLEEP. Keep EN grounded. Route the optional probe's VDD to 3V3 and GND to common ground.
+
+1. With power off, fit a 2.4 GHz antenna to U.FL for the external build. The [build option](firmware.md#xiao-esp32-c6) selects the RF path. The default uses the ceramic antenna. Switching antennas requires no changes to signal wiring.
+2. Keep the C3 off. Power the bare XIAO by USB only. An existing paired phone can [set Wi-Fi](remote.md#choose-a-wi-fi-network) even before connecting the OLED. The panel should show **Сервер** and **Нет экрана**. Motion stays locked until a display responds.
+3. Disconnect USB before adding the OLED, then test on USB with VMOT off. Confirm STOPPED and zero STEP pulses. Repeat with the encoder and button using the [bench checks](#oled-and-encoder-first). Use the XIAO pads above in place of the C3 diagram.
+4. Only after these checks, follow the [driver and motor](#driver-and-motor) procedure. A new board starts with its own NVS settings and empty presets. Check speed and duration before the first run.
 
 ## All connections
+
+**ESP32-C3 SuperMini only.** Use GPIO numbers printed on the headers. XIAO users should follow the [D pin map](#seeed-xiao-esp32-c6) above.
 
 | GPIO0–4 side | Device | Opposite side | Device |
 |---|---|---|---|
@@ -58,6 +87,8 @@ With VMOT off, leave STOPPED on the main screen without editing. Run `./tools/de
 
 ## DS18B20 temperature probe
 
+The diagram uses the C3 pin. For XIAO connect DQ to **D3 / GPIO21**.
+
 Use **one three-wire DS18B20**. Follow the probe's own pin labels or cable documentation. Wire colours vary. Disconnect USB and motor power first.
 
 ```text
@@ -82,7 +113,7 @@ Use the mechanical encoder common terminal and one side of each switch as ground
 
 ## Run button test
 
-With power disconnected, connect the separate button between GPIO10 and GND. Reconnect USB only and leave VMOT disconnected. Use [the monitor](firmware.md#usb-status) to check pulse counts.
+With power disconnected, connect the separate button between GND and **D5 on the XIAO** or **GPIO10 on the SuperMini**. Reconnect USB only and leave VMOT disconnected. Use [the monitor](firmware.md#usb-status) to check pulse counts.
 
 1. Set +0.1 RPM and 00:00:30. Tap to start. Tap again after a few seconds. PAUSED should freeze the timer, the bar and the pulse count.
 2. Tap to resume. Edit RPM down to 0.0 and wait three seconds. PLAY should stay visible, the timer should count down and the pulse count should stay fixed.
@@ -111,9 +142,11 @@ With the motor unplugged, a meter should show low resistance across A+ and A−,
 
 Start with **regulated 12 V DC** for the unloaded agitator test if both supplies are available. **24 V DC** also falls within the [Pololu A4988 carrier's 8–35 V motor supply range](https://www.pololu.com/product/1182). Check the ratings of the actual carrier and its capacitors. Higher voltage can help the motor maintain torque at higher speeds. At low speed, 12 V gives more headroom for supply spikes.
 
-Connect the motor supply only to VMOT and motor GND. Keep VDD at 3.3 V and the SuperMini on USB. Use short power leads and fit a polarized electrolytic close to the driver, positive to VMOT and negative to motor GND. Pololu recommends at least 47 µF even at 12 V. A 100 µF, 50 V capacitor is a practical choice for either supply. Set the current limit for the motor and carrier before the first powered run.
+Connect the motor supply only to VMOT and motor GND. Keep VDD at 3.3 V and the controller on USB. Use short power leads and fit a polarized electrolytic close to the driver, positive to VMOT and negative to motor GND. Pololu recommends at least 47 µF even at 12 V. A 100 µF, 50 V capacitor is a practical choice for either supply. Set the current limit for the motor and carrier before the first powered run.
 
 ### A4988 connections
+
+On the XIAO, replace SuperMini 3 and 4 below with **D9 and D10** respectively.
 
 ```text
 SuperMini                       A4988
