@@ -1,22 +1,30 @@
 # Agitator 01 • remote panel
 
-Open [the operator panel](https://frigate.polzaoil.ru:5443/agitator/) on a phone or desktop. The operator key is in `~/.config/lab/agitator-01/operator.txt` on the provisioning Mac. Copy the full line into the access field. Keep it in a password manager. The **Lock** button or a reload clears the app's in-memory key. Locking a browser does not stop a run. Keep the device key private and separate.
+Open [the control panel](https://frigate.polzaoil.ru:5443/agitator/) on a phone or laptop. Pair each browser once with a fresh six-digit code from the OLED. The panel needs internet access for both methods. Use Bluetooth for first setup. Once the device is online, browsers can [pair from anywhere](#pair-online) with help from someone at the board.
 
-**Anyone with the operator key can start motion from anywhere.** No local arming is required. There is no guard sensor, motor power feedback or shaft encoder. The panel reports commanded speed. A4988 EN is grounded, so a stopped motor may still have winding current. Keep the rotating area guarded and use a local power cutoff. Only test with VMOT off during setup.
+**Pairing gives full remote control, including starting the motor.** Only share a code with someone you trust to operate the agitator. There is no guard sensor, motor power feedback or shaft encoder. The panel reports commanded speed. A4988 EN is grounded, so a stopped motor may still have winding current. Keep the rotating area guarded and use a local power cutoff. Only test with VMOT off during setup.
 
 ## Pair an Android phone
 
-The SuperMini tries the last verified Wi-Fi network immediately. Bluetooth advertises for the first five minutes of **every** boot in parallel with Wi-Fi. Opening Bluetooth setup leaves the current network connected until you submit a change. The original Espressif app and OLED code are retired.
+The SuperMini tries the last verified Wi-Fi network immediately. Bluetooth advertises for the first five minutes of **every** boot in parallel with Wi-Fi. Opening setup leaves the current network connected until you submit a change.
 
-1. With VMOT off, turn on USB power or tap RST once. Leave the encoder and BOOT alone. Allow nearby device access for Chrome and enable Bluetooth on the phone.
-2. Open [the same panel](https://frigate.polzaoil.ru:5443/agitator/) in **Chrome on Android**. Use mobile data if the phone is away from a working network. Unlock with the usual operator key. **Set up Wi-Fi** works while the instrument is offline.
-3. Tap **Set up Wi-Fi → Find Agitator 01** and select **Agitator 01** in the browser picker. The browser asks for permission. There is no Bluetooth PIN.
-4. Type the exact network name and password for a 2.4 GHz WPA2-Personal network. The SSID takes 1–32 UTF-8 bytes and the password takes 8–63. Tap **Connect to Wi-Fi**. Keep the device stopped and the tab open. If the window has expired, stop the board and tap RST once to reopen it.
-5. The board tests the network in RAM for up to 20 seconds. It saves the new profile only after getting an IP address on that network, then starts the server connection. On failure it returns to the previous profile. A Wi-Fi success confirms local network access. The panel becomes live once MQTT also connects.
+1. With VMOT off, turn on USB power or tap RST once. Keep the controller STOPPED on the main screen outside the editors. Enable Bluetooth and allow nearby device access for Chrome.
+2. Open [the panel](https://frigate.polzaoil.ru:5443/agitator/) in **Chrome on Android**. Use mobile data if necessary. Refresh an old access-key screen.
+3. Tap **Pair with Bluetooth** and select **Agitator 01**. Read the six digits on the OLED and type them on the phone, including any leading zeroes. Tap **Pair this browser**. You have two minutes or until the five-minute Bluetooth window closes, whichever comes first. If a digit was wrong, start again with a fresh code.
+4. When offline, the panel opens **Set up Wi-Fi** automatically. Enter the exact network name and password for a 2.4 GHz WPA2-Personal network. The SSID takes 1–32 UTF-8 bytes and the password takes 8–63. Tap **Connect to Wi-Fi**. Keep the device stopped and the tab open. If already paired, choose **Set up Wi-Fi → Find Agitator 01**. To reopen an expired window, stop the device, switch VMOT off and tap RST.
+5. The board tests the network in RAM for up to 20 seconds. It saves the new profile only after getting an IP address on that network, then starts the server connection. On failure it returns to the previous profile. Wait for two arcs over the dot on the OLED and check that the browser shows the current speed and time.
 
-USB reports `mqtt=pair` when there is no saved network, `joining` while testing a change, `wifi` during reconnect, `clock` during time sync, `broker` during the secure handshake and `online` on connection. The network needs DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443. BLE advertising stops at five minutes even if Wi-Fi is down. Local operation and saved Wi-Fi retries continue.
+## Pair online
 
-The connection uses [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth) from the HTTPS panel. The page derives a setup-only key from the signed-in operator key with [HKDF](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey). The USB profile contains the same derived key. Each submission uses [AES-GCM](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams) with a new random IV and a per-attempt device challenge. Only encrypted fragments cross BLE. No Wi-Fi credentials are submitted to the server. Keep the operator key private. Browser Bluetooth support varies, so use Chrome on Android for setup.
+1. On a new phone or laptop open [the same panel](https://frigate.polzaoil.ru:5443/agitator/) and select **Pair online**. This option is available when the server has fresh telemetry. The browser can be on a different network and needs no Bluetooth.
+2. At the stopped controller, highlight **PRESETS** on the main screen. From RPM turn one click counterclockwise. **Hold** the knob for two seconds and release. A short click would open the preset menu.
+3. Read the six digits from the OLED or ask someone there to read them to you privately. Enter them in the browser within two minutes. Click the knob to cancel. A press of Start/Stop during pairing only dismisses the screen. A successful claim or three wrong online guesses consume the code. Each new browser needs a new code.
+
+The [OLED indicator](controls.md#connection-indicator) shows × when Wi-Fi is down, one arc over a dot when Wi-Fi has an IP address, and two arcs when MQTT connects. USB reports `mqtt=pair` with no saved network, `joining` while testing a change, `wifi` during reconnect, `clock` during time sync, `broker` during the secure handshake and `online` on connection. The network needs DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443. Local operation and saved Wi-Fi retries continue after Bluetooth closes.
+
+## Manage access
+
+Use **Browsers** to see paired devices and when they joined. **Remove** revokes another browser. **Sign out** revokes this one. Both leave motion unchanged. A lost phone can be removed from another paired browser. Every paired browser has the same rights. A secure, HttpOnly, SameSite=Strict cookie scoped to `/agitator/` lasts 180 days in that browser profile. Clearing cookies, using a new browser or leaving private browsing requires a fresh pairing. There is no admin password or operator key to type.
 
 ## Operation
 
@@ -31,7 +39,11 @@ For a first supervised check with VMOT off, compare the OLED with the web panel.
 
 ## Server and device profiles
 
-The deployed service is a standalone Go container named `lab-agitator` on `vidsrv`. It keeps only the last observation in RAM. The existing Nginx TLS listener proxies `/agitator/` to loopback 18440 and the exact `/agitator/mqtt` WebSocket path to loopback 18441. Neither listener binds to a public interface. No new forwarded ports, Frigate database access or Frigate API credentials are required. The server holds SHA-256 verification hashes of two independent random 256-bit keys. Requests use the operator bearer key over HTTPS. The device validates the server certificate with the ESP-IDF root bundle and authenticates with its own MQTT username and key over WSS.
+The deployed service is a standalone Go container named `lab-agitator` on `vidsrv`. It keeps only the last observation in RAM. The existing Nginx TLS listener proxies `/agitator/` to loopback 18440 and the exact `/agitator/mqtt` WebSocket path to loopback 18441. Neither listener binds to a public interface. No new forwarded ports, Frigate database access or Frigate API credentials are required. The ESP32 validates the server certificate with the ESP-IDF root bundle and authenticates over WSS. The server holds a device credential verifier and a separate, device-specific pairing secret. Nginx forwards only the two agitator cookies to the web service. POST requests require a custom header, JSON and the [Go cross-origin check](https://pkg.go.dev/net/http#CrossOriginProtection). The anonymous landing page exposes connectivity, never measurements. Other apps served under the same HTTPS origin must be trusted. A URL path alone provides no same-origin isolation.
+
+The app persists keyed session digests and browser metadata in `/opt/lab-agitator/data/sessions.json`. Codes, pending requests and telemetry are volatile. Online codes come only from the authenticated board over the non-retained `pair` MQTT topic. The service clears them on disconnect, cancellation, timeout or use. A matching `paired` message on the command channel dismisses the display. Pairing never issues a motor operation.
+
+For [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth), the browser forwards a one-time server challenge to the controller. After the user enters the OLED digits, the browser relays a device proof bound to those digits and challenge. The server checks the proof with [HMAC-SHA256](https://pkg.go.dev/crypto/hmac) and consumes the challenge. For Wi-Fi setup, a paired browser exchanges a fresh device challenge for an attempt-specific encryption key. The browser uses [AES-GCM](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams) with a random IV and sends encrypted fragments directly to the board. The network name and password stay out of HTTP requests.
 
 The [private mTLS profile](mqtt.md) remains available for a future lab installation. It only publishes observations. The USB-installed remote profile replaces that profile and subscribes only to `lab/v1/agitator/agitator-01/command`. It adds `revision`, `ack`, `result` and `slots` to v1 state. Each slot contains null or a pair of signed tenths of RPM and duration seconds. The browser never connects directly to MQTT.
 
@@ -57,7 +69,7 @@ Build on an ARM64 Mac with Go 1.25 or newer, Docker and Ansible. The playbook us
 ansible-playbook -i ../security_bot/video-server/ansible/inventory/hosts.yml remote/deploy.yml
 ```
 
-To rotate a compromised operator key, move only `operator.txt` to secure storage, rerun `python tools/remote_profile.py` and redeploy. After changing either key, update the USB profile as well. A previous operator key can still authorize Bluetooth until the setup key is replaced on the board. To take the panel offline, stop the `lab-agitator` container on vidsrv. Remove only the marked block from `/opt/nginx/nginx.conf` in place, test with `docker exec nginx nginx -t` and reload with `docker exec nginx nginx -s reload`. A server shutdown leaves motion running under local control.
+The Mac keeps `operator.txt` as an offline seed for compatibility with the original USB profile. The provisioning tool derives `pairing.hex` from it. Only `pairing.hex` and `device.sha256` go into the private server configuration. Protect the seed, derived key and MQTT device key. If the seed or derived key is compromised, replace the seed, regenerate the profile, update the board by USB and redeploy. This invalidates previous browser cookies. Rotate `device.txt` too if the device credential was compromised. To take the panel offline, stop the `lab-agitator` container on vidsrv. Remove only the marked block from `/opt/nginx/nginx.conf` in place, test with `docker exec nginx nginx -t` and reload with `docker exec nginx nginx -s reload`. A server shutdown leaves motion running under local control.
 
 ## Local verification
 
@@ -66,6 +78,8 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Imain tests/remote.cpp -o /tmp/check-r
 /tmp/check-remote
 clang++ -std=c++17 -Wall -Wextra -Werror -Imain tests/pairing.cpp -o /tmp/check-pairing
 /tmp/check-pairing
+clang++ -std=c++17 -Wall -Wextra -Werror -Imain tests/pair_code.cpp -o /tmp/check-code
+/tmp/check-code
 (cd remote && go test ./... && go vet ./... && go build -o /tmp/agitator-panel .)
 work=$(mktemp -d)
 npm install --prefix "$work" mqtt@5.18.1 playwright-core@1.66.1
@@ -73,4 +87,4 @@ npm install --prefix "$work" mqtt@5.18.1 playwright-core@1.66.1
 NODE_PATH="$work/node_modules" node tests/panel.cjs /tmp/agitator-panel
 ```
 
-The browser test starts a local process with disposable keys and a simulated MQTT device. It exercises encrypted Wi-Fi setup with a mock Bluetooth transport, checks that the Wi-Fi fields stay out of HTTP requests, and verifies all seven remote actions, acknowledgements, phone layout and offline lock. Use free loopback ports 18440 and 18441. Never point a simulator at a commissioned controller's broker.
+The browser test starts a local process with disposable keys and a simulated MQTT device. It pairs two browsers independently, reloads and revokes a session, exercises encrypted Wi-Fi setup with a mock Bluetooth transport, checks that the Wi-Fi fields stay out of HTTP requests, and verifies all seven remote actions, acknowledgements, phone layout and offline lock. Use free loopback ports 18440 and 18441. Never point a simulator at a commissioned controller's broker.

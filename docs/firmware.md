@@ -79,6 +79,7 @@ If the write hashes passed but the board stays in `waiting for download`, leave 
 | [temperature.cpp](../main/temperature.cpp) and [temperature.hpp](../main/temperature.hpp) | RMT 1-Wire task, sample validity and rounding |
 | [main.cpp](../main/main.cpp) | GPIO, GPTimer interrupt, I²C display task, NVS and main loop |
 | [telemetry.hpp](../main/telemetry.hpp) and [telemetry.cpp](../main/telemetry.cpp) | Snapshot encoding, Wi-Fi, SNTP, private MQTT or the WSS control profile |
+| [pair_code.hpp](../main/pair_code.hpp) | One-time OLED code lifetime and connectivity indicator states |
 | [pairing.cpp](../main/pairing.cpp) and [remote.hpp](../main/remote.hpp) | Five-minute Web Bluetooth setup, command parsing and execution guards |
 | [provision.py](../tools/provision.py) | Validate and install network settings via USB or clear only the network partition |
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |

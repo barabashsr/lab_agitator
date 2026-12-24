@@ -9,12 +9,24 @@
 **STOPPED and PAUSED allow holding current.** With A4988 EN grounded, the motor can stay hot and resist rotation whenever motor power is present. Use the motor supply cutoff to remove power.
 
 - Turn to cycle through RPM, TIME, PRESETS and, during a run, PAUSE or RESUME. A short vertical line selects a row. Other selections appear at the top right.
-- Click to edit the selected value. An inverted row indicates editing. Turn to change it and click again to finish. Hold the encoder for two seconds while selecting or editing a value to zero that value. Other menu entries ignore holds.
+- Click to edit the selected value. An inverted row indicates editing. Turn to change it and click again to finish. Hold the encoder for two seconds while selecting or editing a value to zero that value. When stopped, holding the knob on PRESETS opens [online pairing](remote.md#pair-online) if the controller is connected.
 - **Tap the separate button to start, pause or resume.** Pressing it during PLAY immediately stops STEP pulses and freezes the clock and progress bar. This also exits preset browsing or cancels an unconfirmed time edit. The next tap resumes from the same point.
 - **Hold the separate button for two seconds to stop.** This clears progress and restores the configured interval. Holding from STOPPED or PAUSED never starts rotation.
 - Starting and resuming take effect on release. Choose a nonzero speed and leave the preset menu first. Starting from STOPPED in the time editor accepts the displayed value. Confirm edits with the encoder before resuming a paused run.
 - You can also select PAUSE or RESUME and click the encoder. While PAUSED, changing RPM alone leaves the run paused.
 - Power-up always starts **STOPPED**. Check the restored speed and interval before starting.
+
+## Connection indicator
+
+The small symbol between STOPPED, PLAY or PAUSED and the right-hand title shows network status.
+
+| Symbol | Meaning |
+| --- | --- |
+| × | Offline, joining Wi-Fi or no saved network |
+| One arc over a dot | Wi-Fi has an IP address. Waiting for the clock or server |
+| Two arcs over a dot | MQTT connected. Check the browser for a fresh reading |
+
+For a new phone use [Bluetooth pairing](remote.md#pair-an-android-phone) in the first five minutes. To add a remote browser, highlight PRESETS while stopped and hold the encoder for two seconds. Enter the six OLED digits in the browser. The display counts down for up to two minutes. Click the encoder to cancel. A press of Start/Stop during pairing dismisses the code and consumes the press.
 
 ## Remembering settings
 
