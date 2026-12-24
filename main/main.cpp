@@ -3,6 +3,8 @@
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "driver/i2c_master.h"
+#include "soc/gpio_reg.h"
+#include "soc/soc.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -18,6 +20,9 @@ constexpr auto EN=pin(cfg::enable), DIR=pin(cfg::dir), STEP=pin(cfg::step);
 constexpr auto TAG="agitator";
 QueueHandle_t frames, displayResults, reports, temperatures;
 QueueHandle_t saveRequests, saveResults;
+constexpr int edgeCapacity=128;
+QueueHandle_t encoderEdges;
+volatile uint32_t droppedEdges=0;
 nvs_handle_t store;
 bool storageOK=false;
 Controller ui;
@@ -186,7 +191,25 @@ bool saveSlot() {
     return true;
 }
 bool low(int n) {return !gpio_get_level(pin(n));}
-int readEncoder() {return (low(cfg::encA)<<1)|low(cfg::encB);}
+// Take CLK and DT from the same GPIO snapshot, even during a flash write.
+inline __attribute__((always_inline)) uint8_t readEncoder() {
+    const uint32_t active=~REG_READ(GPIO_IN_REG);
+    return (((active>>cfg::encA)&1)<<1)|((active>>cfg::encB)&1);
+}
+void IRAM_ATTR encoderEdge(void*) {
+    const uint8_t ab=readEncoder();
+    if(xQueueSendFromISR(encoderEdges,&ab,nullptr)!=pdTRUE)
+        droppedEdges=droppedEdges+1;
+}
+void encoderInit() {
+    encoderEdges=xQueueCreate(edgeCapacity,sizeof(uint8_t));
+    configASSERT(encoderEdges);
+    ESP_ERROR_CHECK(gpio_install_isr_service(ESP_INTR_FLAG_IRAM));
+    for(int n:{cfg::encA,cfg::encB}) {
+        ESP_ERROR_CHECK(gpio_set_intr_type(pin(n),GPIO_INTR_ANYEDGE));
+        ESP_ERROR_CHECK(gpio_isr_handler_add(pin(n),encoderEdge,nullptr));
+    }
+}
 
 // Keep serial formatting and any waits for a USB host out of the control loop.
 struct Report {
@@ -195,6 +218,7 @@ struct Report {
     int oled;
     const char *enable;
     int step, dir, detents;
+    uint32_t invalid, dropped;
     bool push, start;
     State state;
     Field field;
@@ -216,11 +240,12 @@ void reportTask(void*) {
         Frame::clock(time,r.seconds);
         Temperature::format(temperature,r.temperature);
         ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s temp_c=%s field=%s%s oled=%s nvs=%s presets=%d "
-                 "restored=%d autosaves=%" PRIu32 " enc=%d push=%d start=%d en=%s step=%d dir=%d "
+                 "restored=%d autosaves=%" PRIu32 " enc=%d enc_bad=%" PRIu32 " enc_drop=%" PRIu32
+                 " push=%d start=%d en=%s step=%d dir=%d "
                  "ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
                  r.ms,states[r.state],rpm,time,temperature,fields[r.field],r.edit?"*":"",
                  r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
-                 storageOK?"ready":"failed",r.presets,r.restored,r.saves,r.detents,r.push,r.start,
+                 storageOK?"ready":"failed",r.presets,r.restored,r.saves,r.detents,r.invalid,r.dropped,r.push,r.start,
                  r.enable,r.step,r.dir,r.ticks,r.pulses,r.notice?" ":"",r.notice?r.notice:"");
     }
 }
@@ -257,11 +282,13 @@ extern "C" void app_main() {
     }
     vTaskPrioritySet(nullptr,5);
     Encoder encoder{readEncoder()};
+    encoderInit();
     Button start,push;
     static Frame frame;
     int64_t last=esp_timer_get_time()/1000, redraw=0, until=0;
     int64_t reportAt=last+1000;
     int detents=0;
+    uint32_t drops=0;
     DisplayStatus display;
     Temperature temperature;
     bool online=false;
@@ -274,29 +301,43 @@ extern "C" void app_main() {
         last=now;
         auto button=start.update(low(cfg::start),now);
         auto click=push.update(low(cfg::push),now);
-        int delta=encoder.update(readEncoder());
-        detents+=delta;
-        bool report=ready!=online || expired || ended || delta ||
-                    button!=Button::None || click!=Button::None || now>=reportAt;
+        bool input=button!=Button::None || click!=Button::None;
+        bool report=ready!=online || expired || ended || now>=reportAt;
+        bool allowTurn=false;
         if(!ready || !online || expired || ended) {
             ui.stop();
             if(ready) {
                 start.requireRelease();
                 push.requireRelease();
-                encoder.sum=0;
             }
             if(expired) {notice="WATCHDOG"; until=now+1200;}
             expired=false;
         } else if(button!=Button::None || start.down) {
             push.requireRelease();
-            encoder.sum=0;
             if(button==Button::Click && ui.playOnRelease && !ui.value.speed) {
                 notice="SET RPM"; until=now+900;
             }
             ui.runButton(button);
         } else if(click==Button::Hold) ui.reset();
         else if(click==Button::Click) ui.press();
-        else if(delta && !push.down) ui.turn(delta,now);
+        else allowTurn=!push.down;
+        // Bound the work per pass and apply each detent in arrival order.
+        if(drops!=droppedEdges) {
+            drops=droppedEdges;
+            xQueueReset(encoderEdges);
+            encoder.sync(readEncoder());
+            report=true;
+        }
+        uint8_t ab;
+        for(int i=0;i<edgeCapacity && xQueueReceive(encoderEdges,&ab,0);++i) {
+            int delta=encoder.update(ab);
+            if(!delta) continue;
+            detents+=delta;
+            if(allowTurn) ui.turn(delta,now);
+            input=true;
+        }
+        if(!allowTurn) encoder.sum=0;
+        report=report || input;
         online=ready;
         drive(ui.target(),now);
         if(ui.pendingSave>=0) {
@@ -318,13 +359,13 @@ extern "C" void app_main() {
             for(bool used:ui.used) presets+=used;
             Report r{now,ticks,pulses,ready?display.address:0,
                      enableStatus(),gpio_get_level(STEP),gpio_get_level(DIR),
-                     detents,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
+                     detents,encoder.invalid,drops,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
                      ui.value.speed,seconds,presets,temperature.at(now),
                      autosave.restored,autosave.writes,now<until?notice:nullptr};
             xQueueOverwrite(reports,&r);
             reportAt=now+(ui.state==Playing?1000:2000);
         }
-        if(now>=redraw) {
+        if(input || now>=redraw) {
             frame.render(ui,now<until?notice:nullptr,temperature.at(now));
             xQueueOverwrite(frames,&frame);
             redraw=now+60;

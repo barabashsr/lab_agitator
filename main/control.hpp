@@ -181,9 +181,14 @@ struct Controller {
 // Accumulate transitions per physical detent. Opposite edges cancel bounce.
 struct Encoder {
     int prev, sum=0;
+    uint32_t invalid=0;
+    void sync(int ab) { prev=ab; sum=0; }
     int update(int ab) {
         static constexpr int delta[]={0,-1,1,0,1,0,0,-1,-1,0,0,1,0,1,-1,0};
-        if((prev^ab)==3) sum=0;
+        if((prev^ab)==3) {
+            // Both inputs changed. Direction is ambiguous, so start fresh.
+            ++invalid; sync(ab); return 0;
+        }
         sum+=delta[prev*4+ab]; prev=ab;
         if(sum>=cfg::edgesPerClick || sum<=-cfg::edgesPerClick) {
             int d=sum>0?1:-1; sum=0; return d*cfg::encoderSign;

@@ -162,7 +162,44 @@ static void testAutoSave() {
     assert(!a.begin(600000,{}) && a.writes==3);
 }
 
+static void testEncoderEdges() {
+    // Two changes can occur between reads of the old polling loop. The
+    // intermediate samples make the direction unambiguous in either order.
+    constexpr int phases[]={0,2,3,1};
+    for(int phase=0;phase<4;++phase) {
+        for(int direction:{1,-1}) {
+            Encoder e{phases[phase]};
+            int total=0;
+            int pos=phase;
+            for(int click=0;click<12;++click) {
+                for(int edge=0;edge<cfg::edgesPerClick;++edge) {
+                    int next=(pos+direction+4)%4;
+                    if(edge==0) {
+                        assert(!e.update(phases[next]));
+                        assert(!e.update(phases[pos])); // contact bounce
+                    }
+                    pos=next;
+                    total+=e.update(phases[pos]);
+                    assert(!e.update(phases[pos])); // duplicate interrupt
+                }
+                assert(total==(click+1)*direction*cfg::encoderSign);
+            }
+            assert(!e.invalid && !e.sum);
+        }
+    }
+    Encoder e{0};
+    assert(!e.update(2) && !e.update(1));
+    assert(e.invalid==1 && !e.sum);
+    assert(!e.update(0));
+    e.sync(3); // queue overflow discards partial progress
+    assert(!e.sum && e.prev==3 && e.invalid==1);
+    int total=0;
+    for(int ab:{1,0,2,3}) total+=e.update(ab);
+    assert(total==4/cfg::edgesPerClick && e.invalid==1);
+}
+
 int main() {
+    testEncoderEdges();
     testRunButton();
     testZeroSpeed();
     testLoad();
