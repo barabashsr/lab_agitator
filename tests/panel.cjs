@@ -81,7 +81,8 @@ let c;try {
    }
   };
   const ble={
-   gatt:{connected:true,connect:async()=>ble,disconnect:()=>{}},
+   gatt:{connected:true,connect:async()=>{frame=Array(16).fill(0x33);return ble},
+         getPrimaryService:async id=>{if(id===uuid)return ble},disconnect:()=>{}},
    addEventListener:()=>{},
    getPrimaryService:async id=>{if(id===uuid)return ble},
    getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble;if(id===uuid.replace('1300','1302'))return proof;if(id===uuid.replace('1300','1303'))return local},
@@ -211,6 +212,14 @@ let c;try {
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:6500});
  console.log('Verified login, MQTT, mobile layout, offline lock and simulated commands:',messages);
  messages=0;s.ack=0;s.result='none';
+ await page.click('#wifi');
+ await page.click('#find');
+ await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
+ await page.click('#useLocal');
+ await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
+ assert.equal(await page.locator('#setup').isVisible(),false);
+ await page.click('#direct');
+ await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:3000});
  await page.click('#direct');
  await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
  await page.context().setOffline(true);
