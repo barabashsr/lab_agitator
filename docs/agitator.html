@@ -4,16 +4,19 @@
 body{background:#171d20;color:#edf2f2;font:16px/1.5 system-ui;max-width:620px;margin:5vh auto;padding:16px}
 canvas{width:100%;image-rendering:pixelated;display:block}
 section{padding:5%;background:#030806;border:1px solid #495456;border-radius:14px;margin:18px 0}
-button,select{font:inherit;background:#30393e;border:1px solid #526068;color:white;border-radius:8px;padding:10px 14px;cursor:pointer;margin:3px}
+button,select,input{font:inherit;background:#30393e;border:1px solid #526068;color:white;border-radius:8px;padding:10px 14px;cursor:pointer;margin:3px}
+input{width:5em;cursor:text}label{display:inline-block}
 button:hover{background:#465359}#start{background:#9df0af;color:#132119;font-weight:650}p{color:#bdcbce}h2{margin-bottom:8px}
 </style>
 <h2>Lab agitator</h2>
 
 <label>Try a scenario <select id="demo"><option>Stopped at zero</option><option>Timed run</option><option>Paused</option><option>Continuous reverse</option><option>24 h 34 min reset</option></select></label>
+<label>Probe °C <input id="probe" type="number" step="0.1" min="-55" max="125" value="23.5" placeholder="Offline"></label>
 <section><canvas id="oled" width="128" height="64"></canvas></section>
 <button id="down">↶ −</button><button id="push" style="touch-action:none;user-select:none">Encoder</button><button id="up">↷ +</button>
 <button id="start">Start / Stop</button>
 <p id="info"></p>
+<p>Change the simulated probe temperature or clear it to show a missing reading. Temperature is for display only. With A4988 EN grounded the real motor can stay energized at rest.</p>
 <p>Turn with the arrows or scroll on the display. Click Encoder or press Enter to select. Hold either for 2 seconds to zero the selected value. Space starts or stops the run.</p>
 <p>Turn past TIME for presets and, during a run, pause or resume. Save stores speed and the full interval. Stop before loading. Presets stay in this browser when local storage is available.</p>
 <script>
@@ -58,12 +61,16 @@ function screen(){
   const focus=field===i,inv=focus&&edit
   if(inv)box(0,y,128,h)
   else if(focus)box(0,y+1,2,h-2)
-  label(name,5,y+Math.floor((h-7)/2),1,0,+!inv)
+  label(name,5,y+Math.floor((h-7)/2)-(i===0?6:0),1,0,+!inv)
   label(value,125,y+Math.floor((h-7*k)/2),k,1,+!inv)
  }
  const setting=field===1&&edit
  const interval=setting?draft:duration
  row(0,12,26,'RPM',speed(rpm),3)
+ const degrees=$('probe').valueAsNumber,lit=+!(field===0&&edit)
+ label(degrees>=-55&&degrees<=125?degrees.toFixed(1):'--.-',30,27,1,1,lit)
+ box(32,27,3,3,lit);box(33,28,1,1,1-lit)
+ label('C',37,27,1,0,lit)
  row(1,39,18,setting?'SET':!state?'TIME':duration?'LEFT':'ELAP',
      clock(setting?draft:duration?remaining():Math.floor(runtime/1000)),2)
  if(!interval){
@@ -222,9 +229,10 @@ window.onblur=cancelHold
 $('start').onclick=start
 $('up').onclick=()=>turn(1);$('down').onclick=()=>turn(-1)
 $('demo').onchange=demo
+$('probe').oninput=draw
 $('oled').onwheel=e=>{e.preventDefault();turn(Math.sign(-e.deltaY))}
 document.onkeydown=e=>{
- if(e.target.tagName==='SELECT')return
+ if(['SELECT','INPUT'].includes(e.target.tagName))return
  if(e.key.startsWith('Arrow')){e.preventDefault();turn(['ArrowRight','ArrowUp'].includes(e.key)?1:-1)}
  if(['Enter',' '].includes(e.key)){e.preventDefault();if(!e.repeat)e.key===' '?start():begin()}
 }

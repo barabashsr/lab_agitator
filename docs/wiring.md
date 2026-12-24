@@ -11,7 +11,8 @@ Use the numbers printed on the **ESP32-C3 SuperMini**. They are GPIO numbers, in
 | 2 | Leave free for boot | 7 | Encoder SW |
 | 3 | A4988 STEP | 8, 9 | Leave free for boot |
 | 4 | A4988 DIR | 10 | Start/Stop button |
-| | | 20, 21 | UART, leave free |
+| | | 20 / RX | DS18B20 DQ |
+| | | 21 / TX | Leave free for serial output |
 
 **If you used the earlier wiring, move encoder SW from GPIO10 to GPIO7 before testing.** GPIO10 now starts and stops the motor. Move CLK from 6 to 5, DT from 7 to 6 and the Start/Stop button from 20 to 10. OLED, STEP and DIR keep their original pins.
 
@@ -49,6 +50,24 @@ On a bare encoder, also connect the second switch terminal to GND. Check the [di
 4. To check storage, turn one more click to PRESETS. Click to browse, choose an **EMPTY** slot, click for options and click SAVE. Wait for SAVED. Unplug and reconnect USB. The main screen must start at zero. Load the same slot and check that ten seconds return with the controller stopped.
 
 If the OLED is blank, run `./tools/device.sh monitor`. With `oled=offline` the controller ignores commands. Check power, common ground, SDA/SCL, pull-ups and interface selection with power disconnected. If an address appears, the module acknowledged a frame. Check its controller model, reset circuit and orientation. The `enc` count and `push` flag can help check the encoder independently.
+
+## DS18B20 temperature probe
+
+Use **one three-wire DS18B20**. Follow the probe's own pin labels or cable documentation. Wire colours vary. Disconnect USB and motor power first.
+
+```text
+SuperMini                       DS18B20
+      3V3 ─────────┬─────────── VDD
+                   │
+                 4.7 kΩ
+                   │
+  20 / RX ─────────┴─────────── DQ
+      GND ───────────────────── GND
+```
+
+The resistor goes between DQ and 3V3. If the module has a suitable pull-up already, use that one. Do not pull DQ up to 5 V or use parasite power. See the [DS18B20 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ds18b20.pdf). GPIO20 is available on this native USB SuperMini. Remove any old Start/Stop wiring from GPIO20 and do not attach an external UART there.
+
+With VMOT disconnected, reconnect USB and allow a few seconds. Check the reading below RPM against `temp_c` in [the USB monitor](firmware.md#usb-status). Warm the probe gently in your hand. Both readings should rise. If the display stays at `--.-°C` and USB reports `temp_c=NA`, power down and check VDD, GND, DQ and the pull-up. A missing probe does not prevent operation.
 
 ## Display and controls
 

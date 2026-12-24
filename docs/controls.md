@@ -14,6 +14,10 @@
 - Select PAUSE and click to freeze the countdown and stop STEP pulses. Select RESUME and click to continue. With zero RPM, first choose a nonzero speed.
 - Power-up always starts stopped at zero speed and time. No preset loads automatically.
 
+## Temperature
+
+The small number under RPM shows the probe reading in °C, rounded to one decimal place. It updates about once a second on the main screen, including while paused or editing. Dashes mean no current reading. The USB monitor also shows temperature while browsing presets. The probe is for monitoring only. It cannot stop the motor or disconnect power.
+
 ## Speed and timer
 
 The large number is commanded RPM, with no shaft sensor. Positive requests CW, negative CCW. The default range is −99.9 to +99.9 RPM. Slow turns change 0.1 RPM per click. Fast turns change 1 RPM after six rapid increments. Speed changes apply immediately with an acceleration ramp. Reaching zero during rotation pauses the run. To reverse, continue past zero, finish editing and select RESUME.

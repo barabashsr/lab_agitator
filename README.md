@@ -1,12 +1,13 @@
 # Lab agitator
 
-ESP32-C3 SuperMini controller for a rotating steel wire, with a NEMA 17 stepper, A4988 driver, SSD1309 I²C OLED, rotary encoder and Start/Stop button.
+ESP32-C3 SuperMini controller for a rotating steel wire, with a NEMA 17 stepper, A4988 driver, SSD1309 I²C OLED, rotary encoder, Start/Stop button and optional DS18B20 temperature probe.
 
 - [OLED and encoder wiring](docs/wiring.md#oled-and-encoder-first) · [All connections and motor commissioning](docs/wiring.md#all-connections)
+- [Three-wire DS18B20 on GPIO20](docs/wiring.md#ds18b20-temperature-probe)
 - [Controls, timer and presets](docs/controls.md)
 - [Build, flash and test](docs/firmware.md)
 - [Interactive simulator](docs/agitator.html) · [OLED preview](docs/oled.png)
 
-The ESP-IDF 5.4 build defaults to a 1.8° motor and 1/16 microstepping. Confirm the carrier and motor before applying motor power. Start with the wire removed.
+The ESP-IDF 5.4 build defaults to a 1.8° motor and 1/16 microstepping. With A4988 EN grounded, even a stopped motor can draw current and heat up. Confirm the current limit and cooling before applying motor power. Start with the wire removed.
 
 [Current status and next steps](docs/HANDOFF.md)
