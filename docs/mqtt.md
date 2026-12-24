@@ -33,8 +33,8 @@ Example during a run, formatted for reading.
 | `boot`, `seq` | Random ID per boot, exactly 16 lowercase hex characters. Sequence starts at 1 per boot and counts publication attempts. Deduplicate by (device, boot, seq). A contiguous sequence can still have time gaps. |
 | `ts_ms`, `uptime_ms` | Sample time in Unix UTC milliseconds after SNTP sync and monotonic milliseconds since boot. Also store server receipt time. Use uptime for within-boot elapsed time and flag clock jumps. |
 | `run` | Boot-local number. Zero before first start. Increments on stopped → playing, stays unchanged through pause, resume and stop. Key runs by (device, boot, run) for nonzero runs. |
-| `state` | `stopped`, `playing` or `paused`. Stopped samples retain the last run number while a user edits the next settings. |
-| `rpm_tenths` | Signed setpoint −999…999. Divide by 10 for RPM. The setting persists at pause and stop. At zero during PLAY the timer continues and steps cease. There is no shaft sensor. |
+| `state` | `stopped`, `playing`, `slowing` or `paused`. During `slowing` pulses can continue until a pending pause or stop completes. Stopped samples retain the last run number while a user edits the next settings. |
+| `rpm_tenths` | Signed setpoint −1500…1500. Divide by 10 for RPM. The setting persists at pause and stop. At zero during PLAY the timer continues and steps cease. There is no shaft sensor. |
 | `duration_s` | Configured seconds 0…359999. Zero means continuous. Time edits take effect on confirmation. |
 | `interval_elapsed_ms`, `active_ms` | Timed interval progress and total PLAY time. Both freeze on pause and clear on stop or expiry. An accepted interval change resets interval progress. Continuous mode keeps it zero. Active time includes PLAY at zero RPM. |
 | `temp_c` | Celsius to tenths, −55…125, or JSON `null` for unavailable or stale. No thermal shutdown. |

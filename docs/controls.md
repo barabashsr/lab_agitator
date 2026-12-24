@@ -10,7 +10,7 @@
 
 - Turn to cycle through RPM, TIME, PRESETS and, during a run, PAUSE or RESUME. A short vertical line selects a row. Other selections appear at the top right.
 - Click to edit the selected value. An inverted row indicates editing. Turn to change it and click again to finish. Hold the encoder for two seconds while selecting or editing a value to zero that value. When stopped, holding the knob on PRESETS opens [online pairing](remote.md#pair-online) if the controller is connected.
-- **Tap the separate button to start, pause or resume.** Pressing it during PLAY immediately stops STEP pulses and freezes the clock and progress bar. This also exits preset browsing or cancels an unconfirmed time edit. The next tap resumes from the same point.
+- **Tap the separate button to start, pause or resume.** Pressing it during PLAY freezes the clock and progress bar immediately and starts braking. This also exits preset browsing or cancels an unconfirmed time edit. Wait for PAUSED before tapping again to resume.
 - **Hold the separate button for two seconds to stop.** This clears progress and restores the configured interval. Holding from STOPPED or PAUSED never starts rotation.
 - Starting and resuming take effect on release. Choose a nonzero speed and leave the preset menu first. Starting from STOPPED in the time editor accepts the displayed value. Confirm edits with the encoder before resuming a paused run.
 - You can also select PAUSE or RESUME and click the encoder. While PAUSED, changing RPM alone leaves the run paused.
@@ -40,13 +40,15 @@ The small number under RPM shows the probe reading in °C, rounded to one decima
 
 ## Speed and timer
 
-The large number is commanded RPM, with no shaft sensor. Positive requests CW, negative CCW. The default range is −99.9 to +99.9 RPM. Slow turns change 0.1 RPM per click. Fast turns change 1 RPM after six rapid increments. Speed changes apply immediately with an acceleration ramp.
+The large number is commanded RPM, with no shaft sensor. Positive requests CW, negative CCW. The default range is −150.0 to +150.0 RPM. Slow turns change 0.1 RPM per click. Fast turns change 1 RPM after six rapid increments. The drive changes by 0.1 RPM every 5 ms, nominally 20 RPM per second.
 
-**At 0.0 RPM in PLAY, STEP pulses stop and the clock keeps running.** This also applies when you zero RPM by holding the encoder. Turning to a nonzero speed restarts rotation automatically, even while editing. To reverse direction, turn through zero to the other sign. If the countdown expires at zero, the controller returns to STOPPED and requires a new start.
+**Allow time for braking.** A normal stop or pause from 150 RPM takes about 7.5 seconds. The OLED shows SLOWING and the drive command as it approaches zero. The web panel says **Торможение**. The drive can still be turning. Wait for the shaft to come to rest. A two-second button hold starts braking on the initial press and changes the pending pause to a stop. A new start is blocked during braking. Use the independent motor power cutoff in an emergency.
+
+**At 0.0 RPM in PLAY, the drive ramps down to zero and the clock keeps running.** This also applies when you zero RPM by holding the encoder. Turning to a nonzero speed restarts rotation automatically, even while editing. To reverse direction, turn through zero to the other sign. If the countdown expires at zero, the controller returns to STOPPED and requires a new start.
 
 Time is HH:MM:SS up to 99:59:59. Slow turns adjust five seconds. Sustained turning at less than 160 ms between clicks advances by one minute, five minutes and eventually one hour. Reverse or slow down for fine adjustment. To clear 24:34:00, select TIME and hold the encoder for two seconds.
 
-- A timed run shows LEFT and elapsed progress. At expiry the motor stops and the preset interval returns. The timer includes acceleration.
+- A timed run shows LEFT and elapsed progress. At expiry the motor stops and the preset interval returns. The timer includes acceleration and braking. The controller starts braking before expiry. A 10-second run from rest can reach about 100 RPM even if set to 150. Allow more than 15 seconds to hold 150 RPM.
 - A live time edit starts from remaining time. The old countdown continues until confirmation. Confirming a change starts a fresh interval and resets the bar. A click without changes keeps the old deadline. Expiry takes priority over an unfinished edit.
 - Zero time means continuous rotation. Clearing time during operation keeps the motor running. ELAP counts total active time for this run, excluding pauses. The displayed hours wrap after 99, without stopping.
 

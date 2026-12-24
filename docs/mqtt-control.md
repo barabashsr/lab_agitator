@@ -41,7 +41,7 @@ The [v1 base fields](mqtt.md#wire-contract) are shared with the telemetry profil
   "pulses": 0, "presets": 1, "oled_ok": true, "nvs_ok": true,
   "hb": 1, "rssi": -53, "wifi_reason": 0, "reset": 1, "wifi_drops": 0,
   "mqtt_connections": 1, "publish_errors": 0, "confirmed": 24,
-  "reveal": true, "revision": 4, "ack": 0, "result": "none",
+  "drive_tenths": 0, "reveal": true, "revision": 4, "ack": 0, "result": "none",
   "slots": [[3,10], null, null, null, null, null, null, null, null, null]
 }
 ```
@@ -52,6 +52,7 @@ The [v1 base fields](mqtt.md#wire-contract) are shared with the telemetry profil
 | `rssi`, `wifi_drops`, `wifi_reason` | Latest station signal in dBm, sampled about every five seconds, disconnect events since boot and last numeric reason. RSSI zero means unavailable. A deliberate network change can add a disconnect. |
 | `reset` | Numeric [ESP-IDF reset reason](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c6/api-reference/system/misc_system_api.html). Check the boot log alongside this value. |
 | `mqtt_connections`, `publish_errors` | Successful MQTT connections and local state publish failures since boot. A successful QoS 0 write does not prove delivery. |
+| `drive_tenths` | Current signed speed command after ramp limiting, in tenths of RPM. The configured target stays in `rpm_tenths`. Neither is a shaft measurement. BLE appends this value after the ten-slot array. |
 | `revision` | Shared local, BLE and MQTT control revision. Editing the physical controls can change it. |
 | `ack`, `result` | Last processed MQTT command sequence and outcome. Values include `none`, `ok`, `stale`, `panel`, `invalid` and `storage`. BLE has an independent acknowledgement. |
 | `reveal`, `slots` | Automatic online code support and ten P1–P10 entries. Each entry is null or a pair of signed speed in tenths of RPM and duration in seconds. |
@@ -78,10 +79,12 @@ An authenticated browser supplies the observed boot and revision to the service.
 | `set` | Update speed and duration without starting a stopped device. A duration change resets interval progress. Zero RPM in PLAY keeps time advancing. |
 | `start` | Apply values and start from stopped at nonzero speed. |
 | `pause`, `resume` | Freeze or resume a run. Resume needs nonzero speed. |
-| `stop` | Stop STEP pulses and restore the configured duration. EN remains grounded. |
+| `stop` | Ramp STEP frequency down and restore the configured duration. EN remains grounded. |
 | `save`, `load` | Use slot 1–10. Save the current device settings or stop and restore an occupied slot. |
 
-Speed is −999 through 999 tenths of RPM. Duration is 0 through 359999 seconds. Zero duration is continuous. Non-preset operations use slot zero. See the [bounded decoder and state transitions](../main/remote.hpp). The ESP32 rejects mismatched boots, non-increasing command sequences, future samples and samples older than 4500 ms. Stop can supersede an earlier command and bypass the local revision check. The HTTP service still checks the current snapshot before sending. HTTP 202 signals publication only. Check `ack` and `result` in the subsequent observation. A missing acknowledgement means the outcome is uncertain. No command is automatically retried.
+During a normal stop or pause, `state=slowing` (BLE index 3) is followed by `stopped` or `paused` only after the ramp reaches zero. The controller accepts only stop while slowing. A command acknowledgement reports acceptance, not completion of braking. At 150 RPM allow about 7.5 seconds. A timed run starts braking before expiry. A zero setpoint keeps `state=playing` and the run clock advancing.
+
+Speed is −1500 through 1500 tenths of RPM. Duration is 0 through 359999 seconds. Zero duration is continuous. Non-preset operations use slot zero. See the [bounded decoder and state transitions](../main/remote.hpp). The ESP32 rejects mismatched boots, non-increasing command sequences, future samples and samples older than 4500 ms. Stop can supersede an earlier command and bypass the local revision check. The HTTP service still checks the current snapshot before sending. HTTP 202 signals publication only. Check `ack` and `result` in the subsequent observation. A missing acknowledgement means the outcome is uncertain. No command is automatically retried.
 
 **A network failure does not stop a run.** Timed motion follows the local interval. Continuous operation can persist until a local stop or fault. A measured shaft speed, guard sensor and power cutoff are outside this protocol.
 
