@@ -117,7 +117,7 @@ struct Controller {
     }
 };
 
-// A complete quadrature cycle produces one detent. Opposite edges cancel bounce.
+// Accumulate transitions per physical detent. Opposite edges cancel bounce.
 struct Encoder {
     int prev, sum=0;
     int update(int ab) {

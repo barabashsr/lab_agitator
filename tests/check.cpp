@@ -91,9 +91,23 @@ int main() {
     Encoder e{0};
     int clicks=0;
     for(int ab:{2,0,2,3,1,0}) clicks+=e.update(ab);
-    assert(clicks==1);
+    assert(clicks==4/cfg::edgesPerClick);
     for(int ab:{1,3,2,0}) clicks+=e.update(ab);
     assert(clicks==0);
+#ifndef AGITATOR_DEVKIT
+    // Six slow physical detents on the bench encoder produce three AB cycles.
+    Controller bench;
+    bench.press();
+    int64_t stamp=0;
+    for(int ab:{2,3,1,0,2,3,1,0,2,3,1,0}) {
+        int d=e.update(ab);
+        if(d) bench.turn(d,stamp);
+        stamp+=250;
+    }
+    assert(bench.value.speed==6 && bench.target()==0);
+    assert(e.update(1)==0 && e.update(3)==-1);
+    assert(e.update(1)==0 && e.update(3)==0); // reverse and bounce back
+#endif
     Motion m;
     for(int i=0;i<5;i++) assert(m.update(5,i*5)==i+1);
     for(int i=0;i<10;i++) assert(m.update(-5,25+i*5)==4-i);
