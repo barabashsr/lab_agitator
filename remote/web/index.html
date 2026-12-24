@@ -34,10 +34,23 @@
 <div id="deviceList"></div><p id="deviceError" role="alert"></p>
 </dialog>
 <div id="panel" hidden>
-<div class="grid connections">
-<button id="direct" type="button" aria-label="Управление по Bluetooth"><svg width="17" height="20" aria-hidden="true" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l12 12-6 4V2l6 4L4 18"/></svg><span id="directLabel">Bluetooth</span></button>
-<button id="wifi" type="button"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>Настройка Wi-Fi</button>
+<div class="grid connections" role="group" aria-label="Связь с мешалкой">
+<div class="route" id="bleRoute">
+<div class="routeInfo" role="status" aria-atomic="true">
+<svg width="24" height="24" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg>
+<div>Bluetooth<small id="bleState">Нет связи</small></div>
 </div>
+<button id="direct" type="button" aria-label="Подключить Bluetooth" aria-describedby="bleState">Подключить</button>
+</div>
+<div class="route" id="wifiRoute">
+<div class="routeInfo" role="status" aria-atomic="true">
+<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.01"/></svg>
+<div>Wi-Fi<small id="wifiState">Проверка…</small></div>
+</div>
+<button id="wifi" type="button" aria-describedby="wifiState">Настройка Wi-Fi</button>
+</div>
+</div>
+<p id="localHint" hidden>Рядом с мешалкой можно управлять по Bluetooth без Wi-Fi. Для подключения телефону нужен интернет.</p>
 <section class="instrument">
 <div class="split"><strong id="status">Подключение</strong><small id="age"></small></div>
 <div class="grid readouts">

@@ -9,12 +9,13 @@ function errorText(e){
 }
 function lock(){
  $('setup').close();$('devices').close();closeBluetooth();
- paired=false;current=waiting=confirming=null;online=false;discardEdit();
+ paired=false;resetTransport();
  $('check').close();$('panel').hidden=$('browsers').hidden=true;$('login').hidden=false;
  back();
 }
 function unlock(){
  paired=true;
+ showRoutes('checking');
  $('panel').hidden=$('browsers').hidden=false;$('login').hidden=true;
  $('error').textContent=$('code').value='';
  poll();
@@ -363,6 +364,44 @@ function buttons(){
  $('save').disabled=blocked||dirty||!current.nvs_ok;
 }
 $('slots').onchange=buttons;
+// The active path is the one delivering fresh readings. A BLE setup session
+// and the phone's own Wi-Fi connection say nothing about command routing.
+let health='checking',expiry;
+function route(id,state,text){
+ const card=$(id+'Route'),label=$(id+'State');
+ if(card.dataset.state!==state)card.dataset.state=state;
+ if(label.textContent!==text)label.textContent=text;
+}
+function showRoutes(next=health){
+ health=next;
+ const live=health==='live',checking=health==='checking';
+ const active=online?['active','Управление']:['connected','Только данные'];
+ if(link){
+  if(live)route('ble',...active);
+  else if(checking)route('ble','pending','Подключение…');
+  else route('ble','lost','Нет связи');
+  const network=live?current?.network:null;
+  if(network==='online'||(network===undefined&&performance.now()<link.serverUntil))route('wifi','connected','В сети');
+  else if(network==='wifi')route('wifi','connected','Без сервера');
+  else if(network==='offline')route('wifi','lost','Нет Wi-Fi');
+  else route('wifi','idle','Нет данных');
+ }else{
+  if(live)route('wifi',...active);
+  else if(checking)route('wifi','pending','Проверка…');
+  else route('wifi','lost','Нет связи');
+  if(opening)route('ble','pending','Подключение…');
+  else if(channel)route('ble','connected','Настройка');
+  else route('ble','idle',navigator.bluetooth?'Не подключён':'Недоступен');
+ }
+ $('localHint').hidden=!!link||live||checking||!navigator.bluetooth;
+}
+function lostContact(){
+ clearTimeout(expiry);
+ online=false;waiting=null;reset();
+ showRoutes('lost');
+ $('status').textContent='Связь потеряна';$('status').dataset.live='no';
+ notify('Связь потеряна. Проверьте вращение на месте.');
+}
 function draw(data){
  const s=data.sample;
  online=!!(s&&data.live&&s.oled_ok&&s.revision);
@@ -409,7 +448,7 @@ function draw(data){
   discardEdit();waiting=null;
   notify(({stale:'Нет свежих данных от мешалки. Управление недоступно.',clock:'Проверьте время на мешалке и сервере. Управление недоступно.',
    disconnected:'Связь мешалки с сервером прервана. Показаны последние данные.'})[data.connection]||
-   (s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к Wi-Fi.'));
+   (s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к серверу.'));
  }
  else if(waiting&&s.ack===waiting.seq){
   const done=waiting;
@@ -428,8 +467,11 @@ function draw(data){
   notify('Нет подтверждения. Проверьте состояние мешалки перед повторной попыткой.');
   waiting=null;discardEdit();
  }
- else if(!waiting&&/Ждём подключения|Показаны последние|Связь потеряна|Ожидание связи|Нет свежих данных|Проверьте время/.test($('message').textContent))notify('');
+ else if(!waiting&&/Ждём подключения|Показаны последние|Связь потеряна|Ожидание связи|Нет свежих данных|Проверьте время|Связь мешалки с сервером прервана/.test($('message').textContent))notify('');
  if(s&&!dirty&&!waiting&&(readSpeed()!==s.rpm_tenths||readTime()!==s.duration_s))reset();
+ clearTimeout(expiry);
+ showRoutes(s&&data.live?'live':'lost');
+ if(s&&data.live)expiry=setTimeout(lostContact,4000);
  buttons();
 }
 async function request(path,body){
@@ -441,14 +483,15 @@ async function request(path,body){
  return response.json();
 }
 async function poll(){
- if(!paired||polling)return;polling=true;
- const active=link;
+ if(!paired||polling)return;
+ const active=link,ticket={};
+ polling=ticket;
  try{
   const data=active?await enqueue(active,()=>readDirect(active)):await request('state');
-  if(!paired||link!==active)return;
+  if(polling!==ticket)return;
   draw(data);
- }catch(e){if(paired&&link===active){online=false;waiting=null;reset();$('status').textContent='Связь потеряна';$('status').dataset.live='no';notify('Связь потеряна. Проверьте вращение на месте.');$('error').textContent=errorText(e)}}
- finally{polling=false}
+ }catch(e){if(polling===ticket){lostContact();$('error').textContent=errorText(e)}}
+ finally{if(polling===ticket)polling=false}
 }
 function prepare(action){
  if(!online||!current)return;
@@ -493,16 +536,17 @@ const characteristicID=serviceID.replace('1300','1301');
 const utf8=new TextEncoder();
 let bleDevice,channel,session=0;
 // Serialize ATT reads and writes. A direct command is never retried via MQTT.
-let link=null;
+let link=null,opening=false;
 function resetTransport(){
+ clearTimeout(expiry);polling=false;
  current=waiting=confirming=null;online=false;discardEdit();
  $('radio').hidden=true;
  $('check').close();buttons();
  $('status').textContent='Подключение';$('status').dataset.live='no';
  $('age').textContent='';
- $('directLabel').textContent=link?'Отключить':'Bluetooth';
- $('direct').setAttribute('aria-label',link?'Отключить Bluetooth':'Управление по Bluetooth');
- $('direct').classList.toggle('connected',!!link);
+ $('direct').textContent=link?'Отключить':'Подключить';
+ $('direct').setAttribute('aria-label',$('direct').textContent+' Bluetooth');
+ showRoutes('checking');
 }
 function enqueue(connection,work){
  const task=connection.chain.then(()=>{
@@ -521,10 +565,10 @@ async function readDirect(connection){
  const data=new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
  const additionalData=new Uint8Array([...utf8.encode('STA1'),...nonce]);
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData},connection.key,data.slice(12));
- const [seq,revision,uptime_ms,ack,result,index,rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,temp,oled,nvs,slots,drive_tenths]=JSON.parse(new TextDecoder().decode(plain));
+ const [seq,revision,uptime_ms,ack,result,index,rpm_tenths,duration_s,interval_elapsed_ms,active_ms,run,temp,oled,nvs,slots,drive_tenths,network]=JSON.parse(new TextDecoder().decode(plain));
  if(performance.now()-started>2500||seq<=connection.seq)throw Error('Показания устарели.');
  connection.seq=seq;connection.last=performance.now();
- return {live:true,received:Date.now(),sample:{boot:connection.boot,seq,revision,uptime_ms,ack,result,
+ return {live:true,received:Date.now(),sample:{boot:connection.boot,seq,revision,uptime_ms,ack,result,network,
   state:['stopped','playing','paused','slowing'][index],rpm_tenths,drive_tenths,duration_s,interval_elapsed_ms,active_ms,run,
   temp_c:temp===-1000?null:temp/10,oled_ok:!!oled,nvs_ok:!!nvs,slots,presets:slots.filter(Boolean).length}};
 }
@@ -545,6 +589,7 @@ async function writeDirect(connection,body,sample){
 async function startDirect(existing){
  if(!navigator.bluetooth)return notify('Откройте страницу в Chrome на Android и включите Bluetooth.');
  const ticket=existing?session:++session;
+ opening=true;showRoutes();
  $('direct').disabled=$('useLocal').disabled=true;
  try{
   const service=existing?await bleDevice.gatt.getPrimaryService(serviceID):await connectBLE(ticket);
@@ -559,27 +604,34 @@ async function startDirect(existing){
   link={control,key,boot:challenge.slice(0,16),seq:0,last:0,chain:Promise.resolve()};
   resetTransport();
   $('wifiPassword').value=$('ssid').value='';$('networks').replaceChildren();$('setup').close();
-  notify('');poll();
+  notify('');poll();checkAccess();
  }catch(e){
   if(ticket!==session)return;
   closeBluetooth();
   const message='Не удалось подключиться по Bluetooth. Проверьте доступ к интернету на телефоне и выберите Agitator 01.';
   if(existing)feedback(message);else notify(message);
- }finally{$('direct').disabled=$('useLocal').disabled=false}
+ }finally{opening=false;showRoutes();$('direct').disabled=$('useLocal').disabled=false}
 }
 $('direct').onclick=()=>{
  if(link){closeBluetooth();poll()}
  else startDirect(false);
 };
 $('useLocal').onclick=()=>startDirect(true);
-setInterval(async()=>{
+async function checkAccess(){
  const active=link;
- if(!active)return;
+ if(!active||active.checking)return;
+ active.checking=true;
  try{
   const res=await request('session');
-  if(link===active&&!res.paired)lock();
- }catch{/* An established local connection remains usable without the internet. */}
-},20000);
+  if(link!==active)return;
+  if(!res.paired)return lock();
+  // Older firmware omits network. Only a fresh server report proves connectivity.
+  active.serverUntil=res.online?performance.now()+4000:0;
+ }catch{active.serverUntil=0} // Direct control continues without phone internet.
+ finally{active.checking=false;if(link===active)showRoutes()}
+}
+setInterval(()=>{if(current?.network!==undefined)checkAccess()},20000);
+setInterval(()=>{if(current?.network===undefined)checkAccess()},3000);
 function closeBluetooth(){
  if(link){link=null;resetTransport()}
  session++;
@@ -590,6 +642,7 @@ function closeBluetooth(){
  $('ssid').value='';$('networks').replaceChildren();busyNetwork(false);
  if(bleDevice?.gatt.connected)bleDevice.gatt.disconnect();
  bleDevice=null;
+ showRoutes();
 }
 const feedback=text=>$('wifiStatus').textContent=text;
 $('wifi').onclick=()=>{
@@ -615,6 +668,7 @@ async function connectBLE(ticket){
  return server.getPrimaryService(serviceID);
 }
 function showNetwork(){
+ showRoutes();
  $('find').hidden=true;$('wifiFields').hidden=false;
  $('manualName').hidden=true;$('networks').replaceChildren(new Option('Поиск сетей…',''));
  networkAction(true);

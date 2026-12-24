@@ -46,10 +46,11 @@ let c;try {
  });
  const localNonce=Buffer.alloc(16,0x33);
  const localKey=crypto.createHmac('sha256',seed).update('CTRL').update(localNonce).digest();
- let localSequence=0;
+ let localSequence=0,localNetwork;
  await page.exposeFunction('bleSnapshot',request=>{
   const snapshot=[++localSequence,s.revision,localSequence*1000,s.ack,s.result||'none',
    ['stopped','playing','paused','slowing'].indexOf(s.state),s.rpm_tenths,s.duration_s,0,0,0,-1000,1,1,s.slots,s.drive_tenths];
+  if(localNetwork!==undefined)snapshot.push(localNetwork);
   const iv=crypto.randomBytes(12);
   const enc=crypto.createCipheriv('aes-256-gcm',localKey,iv);
   enc.setAAD(Buffer.concat([Buffer.from('STA1'),Buffer.from(request)]));
@@ -74,7 +75,10 @@ let c;try {
   const local={
    readValue:async()=>new DataView(Uint8Array.from(frame).buffer),
    writeValueWithResponse:async part=>{
-    if(part[0]===254){frame=await window.bleSnapshot(Array.from(part.slice(1)));return}
+    if(part[0]===254){
+     if(window.stall)return new Promise(()=>{});
+     frame=await window.bleSnapshot(Array.from(part.slice(1)));return
+    }
     if(!(part[0]&127))chunks=[];
     chunks.push(Array.from(part));
     if(part[0]&128)await window.bleCommand(chunks);
@@ -83,7 +87,7 @@ let c;try {
   const ble={
    gatt:{connected:true,connect:async()=>{frame=Array(16).fill(0x33);return ble},
          getPrimaryService:async id=>{if(id===uuid)return ble},disconnect:()=>{}},
-   addEventListener:()=>{},
+   addEventListener:(event,fn)=>{if(event==='gattserverdisconnected')window.dropBLE=fn},
    getPrimaryService:async id=>{if(id===uuid)return ble},
    getCharacteristic:async id=>{if(id===uuid.replace('1300','1301'))return ble;if(id===uuid.replace('1300','1302'))return proof;if(id===uuid.replace('1300','1303'))return local},
    readValue:async()=>{
@@ -117,6 +121,13 @@ let c;try {
  await page.fill('#code','023',{timeout:3500});
  await page.click('#pairSubmit');
  await page.waitForSelector('#panel',{timeout:5000});
+ async function routes(ble,wifi,active){
+  await page.waitForFunction(([b,w])=>document.querySelector('#bleState').textContent===b&&
+   document.querySelector('#wifiState').textContent===w,[ble,wifi],{timeout:4200});
+  assert.deepEqual(await page.locator('.route[data-state=active]').evaluateAll(nodes=>nodes.map(el=>el.id)),
+                   active?[active+'Route']:[]);
+ }
+ await routes('Настройка','Нет связи');
  assert.equal(await page.locator('#toggle').isDisabled(),true);
  assert(await page.evaluate(()=>!document.cookie.includes('agitator_session')));
  assert.equal((await page.context().cookies()).filter(c=>c.name==='agitator_session'&&c.secure&&c.httpOnly).length,1);
@@ -190,6 +201,8 @@ let c;try {
  }
  sample();const interval=setInterval(sample,1000);interval.unref();
  await page.waitForFunction(()=>!document.querySelector('#toggle').disabled,null,{timeout:6000});
+ await routes('Не подключён','Управление','wifi');
+ assert(await page.isHidden('#localHint'));
   await page.waitForSelector('#signal',{timeout:3000});
   assert((await page.innerText('#signal')).includes('-72'));
   assert(receipts>0);
@@ -213,7 +226,18 @@ let c;try {
  await page.click('#wifi');
  await page.click('#find');
  await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
+ await routes('Настройка','Управление','wifi');
  await page.click('#closeSetup');
+ await routes('Не подключён','Управление','wifi');
+ // On older firmware only the server can confirm the Wi-Fi path.
+ await page.click('#direct');
+ await routes('Управление','В сети','ble');
+ await page.evaluate(()=>window.stall=true);
+ await page.waitForSelector('#bleRoute[data-state=lost]',{timeout:6200});
+ await routes('Нет связи','Нет данных');
+ assert(await page.isDisabled('#toggle'));
+ await page.evaluate(()=>{window.stall=false;window.dropBLE()});
+ await routes('Не подключён','Управление','wifi');
  console.log('Online OLED code, independent browser cookies, persistence and revocation passed.');
  async function click(id,confirm){
   const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
@@ -333,6 +357,8 @@ let c;try {
  await exercise();
  clearInterval(interval);await c.endAsync();
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:6500});
+ await routes('Не подключён','Нет связи');
+ assert(await page.isVisible('#localHint'));
  console.log('Verified login, MQTT, mobile layout, offline lock and simulated commands:',messages);
  messages=0;s.ack=0;s.result='none';
  await page.click('#wifi');
@@ -340,18 +366,31 @@ let c;try {
  await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
  await page.click('#useLocal');
  await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
+ await routes('Управление','Нет данных','ble');
+ assert(await page.isHidden('#localHint'));
  assert(await page.locator('#radio').isHidden());
  assert.equal(await page.locator('#setup').isVisible(),false);
  await page.click('#direct');
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:3000});
+ await routes('Не подключён','Нет связи');
+ localNetwork='offline';
  await page.click('#direct');
  await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
+ await routes('Управление','Нет Wi-Fi','ble');
  await page.context().setOffline(true);
+ localNetwork='wifi';
+ await routes('Управление','Без сервера','ble');
+ localNetwork='online';
+ await routes('Управление','В сети','ble');
+ localNetwork='offline';
+ await routes('Управление','Нет Wi-Fi','ble');
  await exercise();
+ await routes('Управление','Нет Wi-Fi','ble');
  const beforeClose=messages;
  await page.click('#more');
  await page.click('#direct');
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:3000});
+ await routes('Не подключён','Нет связи');
  await page.waitForTimeout(300);assert.equal(messages,beforeClose);
  console.log('Direct encrypted BLE status, all seven commands with no HTTP or MQTT, and disconnect lock passed.');
 }finally{if(c?.connected)c.end(true);await browser.close()}

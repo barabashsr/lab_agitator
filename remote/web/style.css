@@ -32,9 +32,19 @@
 
 #useLocal{margin-top:10px}
 #panel .instrument .split{gap:4px 8px}
-.connections button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;background:#1b2836;color:#cedee9;border-color:#334455;font-size:14px;padding:8px 4px;line-height:1.2}
-.connections svg{color:#6ce4cc;flex:none}
-.connections #direct.connected{color:#6ce4cc;border-color:#6ce4cc}
+.route{position:relative;display:flex;flex-direction:column;border:1px solid #384c5d;border-radius:14px;background:#1b2836;--ink:#a6bacd}
+.routeInfo{display:flex;flex:1;align-items:center;gap:10px;padding:9px 14px;font-size:15px;font-weight:650;line-height:1.3}
+.routeInfo svg{flex:none;color:var(--ink)}
+.routeInfo small{display:block;color:var(--ink);font-weight:500;font-size:13px;margin-top:1px}
+.route[data-state=active]{background:#153339;border-color:#54c9b3;--ink:#6ce4cc}
+.route[data-state=active] small{font-weight:650}
+.route[data-state=active] small::before{content:"";display:inline-block;width:7px;height:7px;margin:0 5px 1px 0;border-radius:50%;background:currentColor}
+.route[data-state=connected]{--ink:#8cc9ff}
+.route[data-state=lost]{--ink:#ffcf80}
+.route button{min-height:34px;background:#ffffff06;color:#cedee9;border:none;border-top:1px solid #b1c3d425;border-radius:0 0 13px 13px;font-size:13px;padding:6px 4px;line-height:1.2}
+.route button::after{content:"";position:absolute;inset:0;border-radius:14px}
+.route button:enabled:hover{background:#ffffff0d;filter:none}
+#localHint{font-size:13px;margin:8px 2px}
 .instrument{margin:12px 0;padding:16px 18px}
 .instrument .readouts{margin-top:14px}
 .instrument progress{margin:12px 0}
@@ -89,7 +99,8 @@
 #labInstall a{color:#6ce4cc;font-weight:600}
 @media(max-width:375px){
  main{padding:14px 12px 30px}
- .connections button{font-size:13px;gap:5px}
+ .routeInfo{padding:9px 8px;gap:6px;font-size:14px}
+ .routeInfo small{font-size:12px}
  .settings,.instrument{padding:13px}
  .stepper input{width:84px;font-size:18px}
  .stepper button{width:38px}
