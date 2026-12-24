@@ -16,7 +16,7 @@ Both apps share an origin. Only grant access to users you trust. Opening the pan
 
 ## Pair an Android phone
 
-The SuperMini tries the last verified Wi-Fi network immediately. Bluetooth remains available at all times, even after a failed Wi-Fi attempt. Only one phone can hold the Bluetooth connection at a time. Multiple paired browsers can use the online panel simultaneously.
+The controller tries the last verified Wi-Fi network immediately. When a saved network exists it gives the station up to 3.5 seconds to associate, then waits 250 ms before starting Bluetooth. Bluetooth remains available at all times, even after a failed Wi-Fi attempt. Only one phone can hold the Bluetooth connection at a time. Multiple paired browsers can use the online panel simultaneously.
 
 1. With VMOT off and the agitator stopped on the main screen outside the editors, enable Bluetooth and allow nearby device access for Chrome.
 2. Open [the panel](https://frigate.polzaoil.ru:5443/agitator/) in **Chrome on Android**. Use mobile data if necessary. Refresh an older panel. If you already see the controls, your browser is paired.
@@ -31,7 +31,7 @@ The browser needs the server to authorize a new Bluetooth link. Once authorized,
 ## Choose a Wi-Fi network
 
 1. Stop the agitator. Choose **Настройка Wi-Fi → Найти Agitator 01**. After first Bluetooth pairing this dialog opens automatically if the board is offline.
-2. The board scans for up to twelve distinct protected 2.4 GHz networks. Select the desired name in **Сеть · 2,4 ГГц**. A less negative dBm value means a stronger signal. **Обновить список** scans again. **Другая или скрытая сеть…** accepts a manual name. The SSID takes 1–32 UTF-8 bytes.
+2. The board scans in the background and lists up to twelve distinct protected 2.4 GHz networks. Select the desired name in **Сеть · 2,4 ГГц**. A less negative dBm value means a stronger signal. **Обновить список** scans again. **Другая или скрытая сеть…** accepts a manual name. The SSID takes 1–32 UTF-8 bytes.
 3. Enter the password (8–63 bytes) for a WPA2-Personal network and tap **Подключить к Wi-Fi**. Keep the tab open. The board tests the network in RAM for up to 20 seconds and saves the new profile only after getting an IP address on that network. On failure it returns to the previous profile and leaves Bluetooth available.
 4. Wait for two arcs over the dot on the OLED and check the readings in the browser. USB reports numeric Wi-Fi disconnect reasons and the count of scanned networks. It omits network names and passwords.
 
@@ -47,7 +47,7 @@ Only one automatic request is active at a time. An authenticated control operati
 
 For manual pairing, highlight **PRESETS** on the stopped controller without opening the menu. Hold the encoder for two seconds, then release. Enter this code in the online form. This method also works when the firmware predates automatic display.
 
-The [OLED indicator](controls.md#connection-indicator) shows × when Wi-Fi is down, one arc over a dot when Wi-Fi has an IP address, and two arcs when MQTT connects. USB reports `mqtt=pair` with no saved network, `joining` while testing a change, `wifi` during reconnect, `clock` during time sync, `broker` during the secure handshake and `online` on connection. The network needs DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443.
+The [OLED indicator](controls.md#connection-indicator) shows × when Wi-Fi is down, one arc over a dot when Wi-Fi has an IP address, and two arcs for a fresh [return heartbeat](mqtt-control.md#heartbeat-and-freshness). USB reports `mqtt=pair` with no saved network, `joining` while testing a change, `wifi` during reconnect, `clock` during time sync, `broker` during the secure handshake, `stale` while waiting for the server to confirm a fresh reading and `online` when confirmed. The network needs DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443.
 
 ## Manage access
 
@@ -56,6 +56,8 @@ Use **Доступ** to see paired devices and when they joined. **Отключ�
 An existing Bluetooth connection checks access every 20 seconds when the server is reachable. If that phone is offline, revocation cannot reach it until connectivity returns or the link closes. To terminate a local connection immediately, stop the device, remove motor power and reset the board.
 
 ## Operation
+
+On a server connection, tap **Wi-Fi · Связь** below the readouts to check signal, uptime, last reset, Wi-Fi disconnects, MQTT connection count, published and confirmed sequences and local publish errors. A missing OLED gives **Нет экрана** even with working telemetry. See the [dropout checklist](mqtt-control.md#investigate-a-dropout).
 
 - **Пуск**, **Пауза**, **Продолжить** and **Стоп и сброс** send commands with one tap over either connection. **Пуск** starts with the speed and duration in the editor. Starting and resuming require a nonzero speed.
 - The slider covers −99.9 to +99.9 RPM. Use **−** and **+** for 0.1 RPM steps, **Реверс** to change the sign or **Обнулить** for zero. The ± buttons zoom the slider to a 5 RPM window. **Вся шкала** restores the full range. **Точно · 0,1** zooms around the current value. Switching scales alone sends nothing. You can also type a value.
@@ -79,15 +81,15 @@ For [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth), t
 
 The direct control characteristic uses a random connection challenge and a separate derived key. Each snapshot authenticates the browser request nonce. Commands and snapshots use distinct AES-GCM associated data. A local command carries the connection ID, sample sequence, revision and board uptime. The controller applies the same command checks as for MQTT, with separate acknowledgements and a shared revision. Neither path bypasses the display watchdog or local controls.
 
-The [private mTLS profile](mqtt.md) remains available for a future lab installation. It only publishes observations. The USB-installed remote profile replaces that profile and subscribes only to `lab/v1/agitator/agitator-01/command`. It adds `reveal`, `revision`, `ack`, `result` and `slots` to v1 state. Each slot contains null or a pair of signed tenths of RPM and duration seconds. The browser never connects directly to MQTT.
+The [private mTLS profile](mqtt.md) remains available for a future lab installation. It only publishes observations. The USB-installed remote profile replaces that profile and subscribes only to `lab/v1/agitator/agitator-01/command`. The browser never connects directly to MQTT.
 
 An unpaired browser can POST to `/api/reveal` with the same origin and header checks as pairing. The server sends only a fixed `reveal 0 0 0` request with the current boot, sequence, revision and uptime. The ESP32 accepts it only on the MQTT path when stopped, idle and outside menus. It replies on the pair topic with the request sequence and three digits. An HttpOnly claim cookie binds the request to its browser. The session endpoint reports readiness to that browser without ever returning digits. A manual code from the encoder still uses the original three-digit message.
 
-Motor commands use QoS 0 with no retention or retries. The server requires fresh device state and an authenticated request matching the current boot and revision. It sends a space-separated boot ID, observed sequence, revision, observed uptime, action, speed, duration and slot. The controller checks the boot, increasing sequence and a 4500 ms monotonic lifetime. Panel activity invalidates previous revisions except for stop. A following state acknowledges the request sequence and result. The application cannot guarantee delivery or serve as an emergency stop.
+The [WSS contract](mqtt-control.md) lists all topics, state extensions, pairing frames and the four-second freshness checks. Motor commands use QoS 0 with no retention or retries. The server requires fresh device state and an authenticated request matching the current boot and revision. It sends a space-separated boot ID, observed sequence, revision, observed uptime, action, speed, duration and slot. The controller checks the boot, increasing sequence and a 4500 ms monotonic lifetime. Panel activity invalidates previous revisions except for stop. A following state acknowledges the request sequence and result. The application cannot guarantee delivery or serve as an emergency stop.
 
 ## Reproduce the installation
 
-Run from the agitator repository. Use a fresh [ESP-IDF build](firmware.md#toolchain) with Bluetooth enabled. The installation here uses `build-onboard/`. Flash all three regions on a first install. For an already commissioned device keep the original keys.
+For the XIAO, use the [C6 build and provisioning flags](firmware.md#xiao-esp32-c6) in place of the C3 defaults below. Use only one controller per identity. Run from the agitator repository. Use a fresh [ESP-IDF build](firmware.md#toolchain) with Bluetooth enabled. The C3 example uses `build-onboard/`. The XIAO uses `build-c6/`. Flash all three regions on a first install. For an already commissioned device keep the original keys.
 
 ```bash
 export IDF_COMPONENT_MANAGER=1

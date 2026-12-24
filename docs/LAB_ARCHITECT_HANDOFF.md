@@ -10,11 +10,11 @@
 - The lab owns its records. An experiment journal should combine procedure, measurements, findings and the corresponding camera footage. Make it accessible on Android and desktop both on-site and away.
 - Run a separate Frigate instance on this Mercury for live observation and replay. Preserve quiet periods during experiments. Video is useful even when there is no detectable motion.
 - Allow a later discussion of selected results with a model such as DeepSeek. Keep ordinary lab work available during an internet or model outage.
-- **Telemetry only in this phase.** The owner wants full remote operation eventually. Keep that as a separate engineering decision. The ESP32 currently has no network command interface.
+- **Telemetry only in this phase.** The owner wants full remote operation eventually. Keep that as a separate engineering decision. The private lab profile has no command interface. The separate [vidsrv profile](mqtt-control.md) supports remote commands.
 
 The architecture below is a proposed starting point. No lab server, broker, accounts, remote entry point, camera or AI provider has been deployed.
 
-## What already works
+## Prototype at the time of this proposal
 
 The ESP32-C3 SuperMini controls an A4988 from the local front panel. It has signed speed, pause, continuous and timed operation, ten presets and a once-per-minute settings check. After a reset it restores settings and stays stopped. The DS18B20 is currently absent. The driver enable is wired to ground. There is no shaft feedback, motor power sensor or guard input.
 
@@ -84,7 +84,7 @@ Back up SQLite with a consistent database snapshot, attachments, selected video 
 
 **LLM boundary.** Start with a server-side provider API such as DeepSeek only after the owner accepts the provider and data terms. Default to no uploads. Send approved, minimized excerpts on request. Exclude credentials, unrelated experiments and raw video by default. Record the model, time, source revisions, approved prompt and answer in a separate discussion thread. Treat imported notes and model output as untrusted text. Require human acceptance before adding any conclusions to the journal. Grant no actuation tools.
 
-**Later remote control.** Before enabling it, review mechanical guarding, an independent local power cutoff, deliberate local arming, loss-of-link behavior and local stop priority. Design separate command permissions, short expiry, replay protection, idempotent acknowledgements, explicit confirmation and an audit log. Never retain or replay start commands. A camera feed cannot establish that the rotating wire is clear. No command topics are part of v1.
+**Later remote control.** Before enabling it, review mechanical guarding, an independent local power cutoff, deliberate local arming, loss-of-link behavior and local stop priority. Design separate command permissions, short expiry, replay protection, idempotent acknowledgements, explicit confirmation and an audit log. Never retain or replay start commands. A camera feed cannot establish that the rotating wire is clear. No command topics are part of the private telemetry profile.
 
 ## Decisions for the first planning meeting
 

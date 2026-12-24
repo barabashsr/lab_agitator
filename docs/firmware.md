@@ -2,7 +2,7 @@
 
 ## Toolchain
 
-The project uses native ESP-IDF 5.4, C++ and the ESP32-C3 target. No Arduino, PlatformIO or external display library is required. The local SDK reports v5.4-dirty. It was used as found. Its RISC-V GCC is 14.2.0 and esptool is 4.11.0. The installed SDK lives in a sibling project. Run these commands from the repository root in a fresh shell on this Mac.
+The project uses native ESP-IDF 5.4 and C++ for ESP32-C3 and [XIAO ESP32-C6](#xiao-esp32-c6). The commands in this section build for C3. No Arduino, PlatformIO or external display library is required. The local SDK reports v5.4-dirty. It was used as found. Its RISC-V GCC is 14.2.0 and esptool is 4.11.0. The installed SDK lives in a sibling project. Run these commands from the repository root in a fresh shell on this Mac.
 
 ```bash
 export IDF_COMPONENT_MANAGER=1
@@ -18,7 +18,7 @@ idf.py -G 'Unix Makefiles' -DSDKCONFIG="$PWD/build/sdkconfig-lab" -DAGITATOR_DEV
 
 Confirm `CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"`, `CONFIG_MBEDTLS_HAVE_TIME_DATE=y`, `CONFIG_BT_NIMBLE_ENABLED=y` and `CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=y` in the active configuration. Use the same `-DSDKCONFIG` option on subsequent builds with this file.
 
-The first build needs registry access for Espressif's [1-Wire bus](https://components.espressif.com/components/espressif/onewire_bus) and [DS18B20](https://components.espressif.com/components/espressif/ds18b20) drivers. Versions are pinned in [the component manifest](../main/idf_component.yml) and [lock file](../dependencies.lock). If your shell previously disabled the component manager, enable it as above and run `idf.py reconfigure` before building.
+The first build needs registry access for Espressif's [1-Wire bus](https://components.espressif.com/components/espressif/onewire_bus) and [DS18B20](https://components.espressif.com/components/espressif/ds18b20) drivers. Versions are pinned in [the component manifest](../main/idf_component.yml) and the [C3](../dependencies.lock) and [C6](../dependencies.esp32c6.lock) lock files. If your shell previously disabled the component manager, enable it as above and run `idf.py reconfigure` before building.
 
 Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default [SuperMini wiring](wiring.md#all-connections) uses GPIO0/1 for the OLED, 3/4 for STEP/DIR, 5/6/7 and 10 for controls, and 20 for the optional probe. Check the wiring before replacing an older build, especially the new Start/Stop assignment on GPIO10.
 
@@ -27,6 +27,34 @@ The alternate DevKitM-1 build is only for a USB-UART bridge board. It retains SD
 ```bash
 idf.py -B build-devkit -G 'Unix Makefiles' -DAGITATOR_DEVKIT=ON build
 ```
+
+## XIAO ESP32-C6
+
+Use the [Seeed XIAO wiring](wiring.md#seeed-xiao-esp32-c6). The project defaults to ESP32-C3. Keep the C6 configuration, target lock file and output separate from C3. Set `AGITATOR_EXTERNAL_ANTENNA` to `ON` **only with the 2.4 GHz antenna fitted**. Use `OFF` for the integrated antenna. Specify the flag again on later builds to avoid reusing the wrong CMake cache entry.
+
+```bash
+export IDF_COMPONENT_MANAGER=1
+source ../esp/v5.4/esp-idf/export.sh
+idf.py -B build-c6 -G 'Unix Makefiles' -DIDF_TARGET=esp32c6 \
+  -DSDKCONFIG="$PWD/build-c6/sdkconfig" -DAGITATOR_DEVKIT=OFF \
+  -DAGITATOR_EXTERNAL_ANTENNA=ON reconfigure build
+```
+
+With the other board off, VMOT disconnected and only the XIAO connected over USB, check the exact serial number and chip before flashing. The example uses the observed native USB port. Update it if it changes.
+
+```bash
+python -m serial.tools.list_ports -v
+PORT=/dev/cu.usbmodem101
+AGITATOR_CHIP=esp32c6 ./tools/device.sh check "$PORT"
+AGITATOR_CHIP=esp32c6 AGITATOR_BUILD_DIR=build-c6 ./tools/device.sh flash "$PORT"
+./tools/device.sh idle "$PORT"
+```
+
+The helper checks the build target before accessing the board for a flash. A first install writes bootloader, application and partition table. For this controller, the 4 MB flash layout matches the C3. Follow the [remote profile steps](remote.md#reproduce-the-installation) with `python tools/remote_profile.py --chip esp32c6 --port "$PORT"` on a replacement board. Use the existing protected credentials for Agitator 01. Provision only one active board per identity. For a private lab broker use `--chip esp32c6` with [provision.py](mqtt.md#provision-once-the-lab-is-ready) instead. Both provisioning tools default to C3.
+
+The XIAO boot log identifies the selected antenna. Firmware powers the radio switch by driving GPIO3 low, waits 100 ms and sets GPIO14 high for U.FL or low for onboard. See [Seeed RF switching](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/). Leave both pins free of external wiring. If esptool 4.11 reports that watchdog reset is unavailable on C6 and USB stays silent after verification, release BOOT, tap RESET and rerun the idle check. The C3 watchdog reset recovery below is specific to C3.
+
+A bare XIAO can pass the USB idle test with `oled=offline` and zero pulses. This locks all motion. An already paired browser can provision Wi-Fi via Bluetooth. A new browser needs a working OLED to read the code. Presets, the last settings and Wi-Fi credentials live in local NVS. A server profile transfer leaves those records on the original board.
 
 ## Flashing the SuperMini
 
@@ -74,6 +102,7 @@ If the write hashes passed but the board stays in `waiting for download`, leave 
 |---|---|
 | [config.hpp](../main/config.hpp) | Pin assignments, polarity, encoder edges, motor scaling, ramp, OLED column offset |
 | [control.hpp](../main/control.hpp) | Controller state, timer, presets menu, accelerated encoder, button debounce and hold |
+| [heartbeat.hpp](../main/heartbeat.hpp) | Validate MQTT receipts and track server freshness separately from the STEP watchdog |
 | [motion.hpp](../main/motion.hpp) | Signed speed ramp and fractional pulse accumulator |
 | [display.hpp](../main/display.hpp) | Layout A, 5×7 glyphs, 128×64 one-bit page buffer |
 | [temperature.cpp](../main/temperature.cpp) and [temperature.hpp](../main/temperature.hpp) | RMT 1-Wire task, sample validity and rounding |
@@ -90,7 +119,7 @@ The default CPU frequency is 160 MHz with automatic power management disabled. T
 
 The [ESP32-C3 peripherals](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-reference/peripherals/index.html) do not include a PCNT pulse counter. An interrupt on each rising and falling edge of CLK or DT takes one simultaneous GPIO snapshot. The handler runs from internal RAM and queues up to 128 samples. The main loop decodes each transition in order. Opposite transitions cancel contact bounce. A change of both bits at once loses direction information, so the decoder starts a new sequence. If the queue fills, the loop clears the backlog and restarts from the current pins.
 
-The SuperMini uses two quadrature transitions per detent, calibrated on the bench. The DevKit profile retains four. Adjust edgesPerClick for a different encoder, encoderSign for knob direction or cwHigh for motor direction.
+The SuperMini and XIAO profiles use two quadrature transitions per detent, calibrated with this encoder on the SuperMini. The DevKit profile retains four. Adjust edgesPerClick for a different encoder, encoderSign for knob direction or cwHigh for motor direction.
 
 The separate run button pauses on the debounced down edge during PLAY. Only a short press that began in STOPPED or PAUSED on the main screen can start or resume on release. A two-second hold stops and clears progress, consuming the release. The run button has priority over the encoder. In PLAY a speed of zero suppresses STEP without changing state, so the countdown or continuous clock still advances. An explicit pause freezes both clocks until resumed. See the [operator guide](controls.md#front-panel).
 
@@ -98,7 +127,7 @@ The display uses I²C0 at 400 kHz and probes 0x3C then 0x3D. A separate task rec
 
 ## Temperature
 
-The SuperMini expects a single externally powered DS18B20. The RMT peripheral handles 1-Wire timing. A low-priority task requests a conversion about once per second. The driver's conversion delay and scratchpad CRC check run there, independent of input polling and STEP generation. The latest result passes through a one-entry queue. A failed conversion or read, an out-of-range value, or three seconds without an update clears the reading. The next valid sample restores it. Temperature has no control or shutdown function.
+The SuperMini and XIAO profiles expect one externally powered DS18B20. The RMT peripheral handles 1-Wire timing. A low-priority task requests a conversion about once per second. The driver's conversion delay and scratchpad CRC check run there, independent of input polling and STEP generation. The latest result passes through a one-entry queue. A failed conversion or read, an out-of-range value, or three seconds without an update clears the reading. The next valid sample restores it. Temperature has no control or shutdown function.
 
 ## USB status
 
@@ -116,9 +145,9 @@ A low-priority task prints status over the [ESP-IDF secondary console](https://d
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
 - `restored=1` means startup found valid settings in `last`. `autosaves` counts successful automatic saves since boot. A minute with unchanged settings leaves the count alone.
 - `temp_c=23.5` is a sample in degrees Celsius. `temp_c=NA` means no valid sample. The idle check allows an absent probe.
-- `mqtt=unconfigured` means the network partition is blank and the radio stays off. `mqtt=pair` means the control profile is installed and has no saved Wi-Fi. Use [the same panel on Android](remote.md#pair-an-android-phone) at any time. A verified network connects immediately on later boots. See the [MQTT guide](mqtt.md) for Wi-Fi, clock, broker and fault states.
+- `mqtt=unconfigured` means the network partition is blank and the radio stays off. `mqtt=pair` means the control profile is installed and has no saved Wi-Fi. Use [the same panel on Android](remote.md#pair-an-android-phone) at any time. A verified network connects immediately on later boots. See [WSS diagnostics](mqtt-control.md#investigate-a-dropout) for connection states and counters. The [private MQTT guide](mqtt.md) covers the separate publish-only profile.
 - `enc` counts signed detents since boot, even without the display. `enc_bad` counts ambiguous two-bit jumps. `enc_drop` counts samples rejected by a full queue. Neither counter can detect a whole turn that produces no observed edges. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
-- `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
+- `step` and `dir` sample GPIO levels. On the SuperMini and XIAO, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 
 The `agitator` NVS namespace holds manual slots `p1` through `p10` and a separate automatic record `last`. Each holds two signed 32-bit integers in order, speed in tenths of RPM and configured interval in seconds. Invalid length or out-of-range values are ignored. Startup reads `last` into the settings only. Run state, timer progress and unfinished time edits are never stored. NVS failure leaves normal operation available without persistent saving. The firmware does not automatically erase NVS.
 
@@ -137,13 +166,15 @@ Default direct drive uses 200 full steps per revolution and 16 microsteps per st
 | 12.5 | 666.667 Hz |
 | 99.9 | 5328 Hz |
 
-GPTimer requests a 20 kHz interrupt. The accumulator emits a one-tick STEP pulse, nominally 50 µs high. Individual intervals are quantized to 50 µs. The direction output settles for 2 ms before pulses. The command ramps by 0.1 RPM every 5 ms, nominally 20 RPM/s. Stop, timeout and pause cut pulses immediately on processing. The SuperMini keeps the A4988 enabled even when the pulse watchdog trips. Shaft coast, missed steps, stalls and driver faults are not measured. The interrupt can also disable a nonzero pulse stream if the main loop stops updating for roughly 250 ms while interrupts continue. These software checks cannot replace a hardware cutoff.
+GPTimer requests a 20 kHz interrupt. The accumulator emits a one-tick STEP pulse, nominally 50 µs high. Individual intervals are quantized to 50 µs. The direction output settles for 2 ms before pulses. The command ramps by 0.1 RPM every 5 ms, nominally 20 RPM/s. Stop, timeout and pause cut pulses immediately on processing. The SuperMini and XIAO harnesses keep the A4988 enabled even when the pulse watchdog trips. Shaft coast, missed steps, stalls and driver faults are not measured. The interrupt can also disable a nonzero pulse stream if the main loop stops updating for roughly 250 ms while interrupts continue. These software checks cannot replace a hardware cutoff.
 
 ## Reproducible checks
 
 ```bash
 clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Imain tests/check.cpp -o /tmp/check-agitator
 /tmp/check-agitator
+clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Imain -DAGITATOR_XIAO_C6 tests/check.cpp -o /tmp/check-agitator-c6
+/tmp/check-agitator-c6
 bash -n tools/device.sh
 python -m unittest discover -s tests
 node tests/simulator.js
