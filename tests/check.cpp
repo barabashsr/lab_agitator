@@ -127,10 +127,46 @@ static void testLoad() {
     }
 }
 
+static void testAutoSave() {
+    AutoSave a;
+    Controller c;
+    assert(!a.begin(60000,c.value)); // first boot with defaults leaves flash untouched
+    c.value={-28,900};
+    tapRun(c); c.advance(50000);
+    c.field=Time; c.press(); c.turn(1,110000);
+    assert(c.draft==855 && c.left()==850);
+    assert(!a.begin(119999,c.value));
+    assert(a.begin(120000,c.value) && a.pending.seconds==900);
+    c.press(); // edit confirmed after the snapshot
+    assert(!a.begin(120001,c.value));
+    a.complete(true);
+    assert(a.writes==1 && a.saved.seconds==900 && a.saved.speed==-28);
+    assert(a.begin(180000,c.value));
+    a.complete(false);
+    assert(a.writes==1 && a.saved.seconds==900);
+    assert(!a.begin(180001,c.value) && !a.begin(239999,c.value));
+    assert(a.begin(240000,c.value));
+    a.complete(true);
+    assert(a.saved.seconds==855 && a.writes==2);
+    c.advance(60000);
+    assert(!a.begin(300000,c.value));
+    c.setSpeed(5); c.setSpeed(-28);
+    assert(!a.begin(360000,c.value));
+    Controller boot;
+    boot.value=a.saved;
+    assert(!boot.target() && boot.state==Stopped && !boot.runtime && boot.left()==855);
+    assert(boot.value.speed==-28 && !boot.used[0]);
+    assert(!a.begin(420000,{cfg::maxSpeed+1,60}) && !a.begin(480000,{0,360000}));
+    assert(a.begin(540000,{})); // clearing both values replaces an old saved setting
+    a.complete(true);
+    assert(!a.begin(600000,{}) && a.writes==3);
+}
+
 int main() {
     testRunButton();
     testZeroSpeed();
     testLoad();
+    testAutoSave();
     char text[16];
     auto sample=Temperature::fromCelsius(-0.0625f,1234);
     Temperature::format(text,sample.at(4233));

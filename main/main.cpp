@@ -17,6 +17,7 @@ constexpr auto pin(int n) {return static_cast<gpio_num_t>(n);}
 constexpr auto EN=pin(cfg::enable), DIR=pin(cfg::dir), STEP=pin(cfg::step);
 constexpr auto TAG="agitator";
 QueueHandle_t frames, displayResults, reports, temperatures;
+QueueHandle_t saveRequests, saveResults;
 nvs_handle_t store;
 bool storageOK=false;
 Controller ui;
@@ -145,22 +146,41 @@ void displayTask(void*) {
     }
 }
 
-void loadSlots() {
+bool readSetting(const char *key,Setting &out) {
+    Setting value;
+    size_t size=sizeof(value);
+    if(nvs_get_blob(store,key,&value,&size)!=ESP_OK || size!=sizeof(value) || !value.valid())
+        return false;
+    out=value;
+    return true;
+}
+bool writeSetting(const char *key,const Setting &value) {
+    return storageOK && nvs_set_blob(store,key,&value,sizeof(value))==ESP_OK &&
+           nvs_commit(store)==ESP_OK;
+}
+void loadSettings(AutoSave &autosave) {
     storageOK=nvs_flash_init()==ESP_OK && nvs_open("agitator",NVS_READWRITE,&store)==ESP_OK;
     if(!storageOK) {ESP_LOGE(TAG,"NVS unavailable");return;}
+    autosave.restored=readSetting("last",autosave.saved);
+    ui.value=autosave.saved;
     for(int i=0;i<5;i++) {
         char key[]={'p',char('1'+i),0};
-        size_t size=sizeof(Setting);
-        ui.used[i]=nvs_get_blob(store,key,&ui.slots[i],&size)==ESP_OK &&
-                   size==sizeof(Setting) && ui.slots[i].valid();
+        ui.used[i]=readSetting(key,ui.slots[i]);
+    }
+}
+void autoSaveTask(void*) {
+    for(;;) {
+        Setting value;
+        xQueueReceive(saveRequests,&value,portMAX_DELAY);
+        bool ok=writeSetting("last",value);
+        xQueueOverwrite(saveResults,&ok);
     }
 }
 bool saveSlot() {
     int i=ui.pendingSave;
     ui.pendingSave=-1;
     char key[]={'p',char('1'+i),0};
-    if(!storageOK || nvs_set_blob(store,key,&ui.value,sizeof(Setting))!=ESP_OK ||
-       nvs_commit(store)!=ESP_OK) return false;
+    if(!writeSetting(key,ui.value)) return false;
     ui.used[i]=true;
     ui.slots[i]=ui.value;
     return true;
@@ -180,6 +200,8 @@ struct Report {
     Field field;
     bool edit;
     int speed, seconds, presets, temperature;
+    bool restored;
+    uint32_t saves;
     const char *notice;
 };
 
@@ -194,10 +216,11 @@ void reportTask(void*) {
         Frame::clock(time,r.seconds);
         Temperature::format(temperature,r.temperature);
         ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s temp_c=%s field=%s%s oled=%s nvs=%s presets=%d "
-                 "enc=%d push=%d start=%d en=%s step=%d dir=%d ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
+                 "restored=%d autosaves=%" PRIu32 " enc=%d push=%d start=%d en=%s step=%d dir=%d "
+                 "ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
                  r.ms,states[r.state],rpm,time,temperature,fields[r.field],r.edit?"*":"",
                  r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
-                 storageOK?"ready":"failed",r.presets,r.detents,r.push,r.start,
+                 storageOK?"ready":"failed",r.presets,r.restored,r.saves,r.detents,r.push,r.start,
                  r.enable,r.step,r.dir,r.ticks,r.pulses,r.notice?" ":"",r.notice?r.notice:"");
     }
 }
@@ -210,7 +233,8 @@ extern "C" void app_main() {
     inputs.mode=GPIO_MODE_INPUT;
     inputs.pull_up_en=GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&inputs));
-    loadSlots();
+    AutoSave autosave;
+    loadSettings(autosave);
     frames=xQueueCreate(1,sizeof(Frame));
     displayResults=xQueueCreate(1,sizeof(DisplayStatus));
     reports=xQueueCreate(1,sizeof(Report));
@@ -219,6 +243,13 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     created=xTaskCreate(reportTask,"status",4096,nullptr,1,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    if(storageOK) {
+        saveRequests=xQueueCreate(1,sizeof(Setting));
+        saveResults=xQueueCreate(1,sizeof(bool));
+        configASSERT(saveRequests && saveResults);
+        created=xTaskCreate(autoSaveTask,"autosave",4096,nullptr,1,nullptr);
+        ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    }
     if constexpr(cfg::oneWire>=0) {
         temperatures=xQueueCreate(1,sizeof(Temperature));
         if(!temperatures || xTaskCreate(temperatureTask,"probe",4096,temperatures,1,nullptr)!=pdPASS)
@@ -271,6 +302,14 @@ extern "C" void app_main() {
         if(ui.pendingSave>=0) {
             notice=saveSlot()?"SAVED":"SAVE ERROR"; until=now+1200;
         }
+        bool ok;
+        if(autosave.writing && xQueueReceive(saveResults,&ok,0)) {
+            autosave.complete(ok);
+            if(!ok) { notice="SAVE ERROR"; until=now+1200; }
+            report=true;
+        }
+        if(storageOK && autosave.begin(now,ui.value))
+            xQueueOverwrite(saveRequests,&autosave.pending);
         if(temperatures && (report || now>=redraw)) xQueueReceive(temperatures,&temperature,0);
         if(report) {
             bool setting=ui.edit && ui.field==Time;
@@ -280,7 +319,8 @@ extern "C" void app_main() {
             Report r{now,ticks,pulses,ready?display.address:0,
                      enableStatus(),gpio_get_level(STEP),gpio_get_level(DIR),
                      detents,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
-                     ui.value.speed,seconds,presets,temperature.at(now),now<until?notice:nullptr};
+                     ui.value.speed,seconds,presets,temperature.at(now),
+                     autosave.restored,autosave.writes,now<until?notice:nullptr};
             xQueueOverwrite(reports,&r);
             reportAt=now+(ui.state==Playing?1000:2000);
         }

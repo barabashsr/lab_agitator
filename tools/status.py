@@ -7,8 +7,15 @@ import serial
 
 
 def check_idle(fields, previous):
-    expected = dict(state="STOPPED", rpm="0.0", time="00:00:00", nvs="ready",
+    expected = dict(state="STOPPED", nvs="ready",
                     push="0", start="0", step="0", pulses="0")
+    if fields.get("restored") == "1":
+        if not re.fullmatch(r"0\.0|[+-]\d{1,2}\.\d", fields.get("rpm", "")):
+            raise ValueError("Invalid restored RPM")
+        if not re.fullmatch(r"\d\d:[0-5]\d:[0-5]\d", fields.get("time", "")):
+            raise ValueError("Invalid restored interval")
+    else:
+        expected.update(rpm="0.0", time="00:00:00")
     for key, value in expected.items():
         if fields.get(key) != value:
             raise ValueError(f"Expected {key}={value}, got {fields.get(key)}")
@@ -18,8 +25,9 @@ def check_idle(fields, previous):
         raise ValueError("Missing or invalid OLED status")
     ms, ticks = int(fields["ms"]), int(fields["ticks"])
     if previous:
-        if previous["oled"] != fields["oled"]:
-            raise ValueError("OLED status changed during the test")
+        for key in ("oled", "restored", "rpm", "time"):
+            if previous.get(key) != fields.get(key):
+                raise ValueError(f"{key} changed during the test")
         elapsed = ms - int(previous["ms"])
         count = (ticks - int(previous["ticks"])) % (1 << 32)
         if elapsed <= 0 or abs(count - 20 * elapsed) > max(40, elapsed):

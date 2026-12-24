@@ -9,6 +9,28 @@ struct Setting {
         return speed>=-cfg::maxSpeed && speed<=cfg::maxSpeed && seconds>=0 && seconds<=359999;
     }
 };
+
+// Only the signed speed and configured interval survive a restart. The worker
+// writes a snapshot so edits while flash is busy belong to the next minute.
+struct AutoSave {
+    Setting saved, pending;
+    int64_t next=60000;
+    bool restored=false, writing=false;
+    uint32_t writes=0;
+    bool begin(int64_t now,Setting current) {
+        if(now<next || writing) return false;
+        next=now+60000;
+        if(!current.valid() || (current.speed==saved.speed && current.seconds==saved.seconds))
+            return false;
+        pending=current;
+        writing=true;
+        return true;
+    }
+    void complete(bool ok) {
+        writing=false;
+        if(ok) { saved=pending; ++writes; }
+    }
+};
 enum State {Stopped, Playing, Paused};
 enum Field {RPM, Time, Presets, Pause};
 enum Menu {Home, Slots, Actions, Confirm, ConfirmLoad};
