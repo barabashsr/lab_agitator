@@ -19,7 +19,7 @@ button:hover{background:#465359}#start{background:#9df0af;color:#132119;font-wei
 <p>Change the simulated probe temperature or clear it to show a missing reading. Temperature is for display only. With A4988 EN grounded the real motor can stay energized at rest.</p>
 <p>Turn with the arrows or scroll on the display. Click Encoder or press Enter to select. Hold either for 2 seconds to zero the selected value.</p>
 <p>Tap the green button or Space to start, pause or resume. Hold for 2 seconds to stop and reset the timer. In PLAY the clock keeps running at 0 RPM. Setting a nonzero speed restarts rotation automatically.</p>
-<p>Turn past TIME for presets and, during a run, pause or resume. Save stores speed and the full interval. Stop before loading. Presets stay in this browser when local storage is available.</p>
+<p>Turn past TIME for presets and, during a run, pause or resume. SAVE stores speed and the full interval. LOAD during a run asks before stopping and clearing progress. Presets stay in this browser when local storage is available.</p>
 <script>
 const font={}
 '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.: '.split('').forEach((c,i)=>font[c]=
@@ -53,9 +53,15 @@ function screen(){
    }else label('EMPTY',124,19,1,1)
   }
   box(2,36,124,1)
-  label(menu===1?'TURN TO SELECT':menu===2?'ACTION':'OVERWRITE P'+(slot+1),64,40,1,.5)
-  box(0,51,128,13)
-  label(menu===1?slot===5?'EXIT':'PRESS FOR OPTIONS':options()[choice],64,54,1,.5,0)
+  const prompt=menu===1?'TURN TO SELECT':menu===2?'CHOOSE ACTION':
+   (menu===3?'OVERWRITE P':'END RUN FOR P')+(slot+1)
+  label(prompt,64,40,1,.5)
+  const items=menu===1?[slot===5?'EXIT':'PRESS FOR OPTIONS']:options()
+  items.forEach((name,i)=>{
+   const x=Math.floor(128*i/items.length),w=Math.floor(128*(i+1)/items.length)-x
+   if(i===choice)box(x,51,w,13)
+   label(name,x+Math.floor(w/2),54,1,.5,+(i!==choice))
+  })
   return pixels
  }
  function row(i,y,h,name,value,k){
@@ -117,7 +123,8 @@ function draw(){
  const ctx=$('oled').getContext('2d'),img=ctx.createImageData(128,64)
  screen().forEach((v,i)=>img.data.set(v?[102,255,124,255]:[3,8,6,255],4*i))
  ctx.putImageData(img,0,0)
- $('info').textContent=(menu?state?'Save the current settings. Stop to load a preset.':'Turn to choose, then press to confirm.':
+ $('info').textContent=(menu===4?'STOP+LOAD ends this run and clears its progress.':
+ menu?'Turn to choose, then press to confirm.':
  field===2?'Press to browse five presets.':field===3?'Press to '+(state===1?'pause.':'resume.'):
  edit?field?'Press to apply the new interval. Zero runs continuously.':'Speed changes immediately. Press to finish.':
  'Turn to select RPM, time or presets. Press to edit.'+(!rpm&&state!==1?' Set a nonzero speed to run.':''))+
@@ -148,7 +155,8 @@ function reset(){
 }
 function options(){
  if(menu===3)return ['CANCEL','OVERWRITE']
- return slots[slot]&&!state?['LOAD','SAVE','BACK']:['SAVE','BACK']
+ if(menu===4)return ['CANCEL','STOP+LOAD']
+ return slots[slot]?['LOAD','SAVE','BACK']:['SAVE','BACK']
 }
 function turn(d){
  if(!d||timer||runTimer!==null||!sync())return
@@ -183,8 +191,9 @@ function presetPress(){
  const action=options()[choice]
  if(action==='BACK'||action==='CANCEL'){menu=1;choice=0;return}
  if(action==='SAVE'&&slots[slot]){menu=3;choice=0;return}
- if(action==='LOAD'){
-  if(state)return
+ if(action==='LOAD'&&state){menu=4;choice=0;return}
+ if(action==='LOAD'||action==='STOP+LOAD'){
+  state=runtime=elapsed=0
   ;({rpm,duration}=slots[slot])
  }else{
   slots[slot]={rpm,duration}

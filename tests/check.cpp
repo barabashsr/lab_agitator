@@ -101,9 +101,36 @@ static void testZeroSpeed() {
     assert(c.target()==-5 && c.runtime==5000);
 }
 
+static void testLoad() {
+    for(auto state:{Stopped,Paused,Playing}) {
+        Controller c;
+        c.value={5,20};
+        c.state=state;
+        c.elapsed=c.runtime=state==Stopped?0:1500;
+        c.field=Presets; c.press(); c.press();
+        assert(c.actionCount()==2 && c.action()==Save && c.actionAt(1)==Back);
+        c.turn(1,100); c.press();
+        c.used[0]=true; c.slots[0]={-12,31};
+        c.press();
+        assert(c.actionCount()==3 && c.action()==Load && c.actionAt(1)==Save && c.actionAt(2)==Back);
+        c.press();
+        if(state!=Stopped) {
+            assert(c.menu==ConfirmLoad && c.action()==Cancel && c.state==state);
+            c.press();
+            assert(c.menu==Slots && c.value.speed==5 && c.elapsed==1500 && c.state==state);
+            c.press(); c.press(); c.turn(1,200);
+            assert(c.action()==StopLoad);
+            c.press();
+        }
+        assert(c.menu==Home && c.value.speed==-12 && c.left()==31 && !c.runtime);
+        assert(c.state==Stopped && !c.target() && c.pendingSave<0);
+    }
+}
+
 int main() {
     testRunButton();
     testZeroSpeed();
+    testLoad();
     char text[16];
     auto sample=Temperature::fromCelsius(-0.0625f,1234);
     Temperature::format(text,sample.at(4233));
@@ -150,9 +177,10 @@ int main() {
     assert(c.action()==Load); c.press();
     assert(c.value.speed==124 && c.value.seconds==5 && c.target()==0);
     tapRun(c); c.turn(1,6400); c.turn(1,6500); c.press(); c.press();
+    assert(c.action()==Load); c.turn(1,6550);
     assert(c.action()==Save); c.press(); assert(c.action()==Cancel);
     c.press(); assert(c.pendingSave<0);
-    c.press(); c.press(); c.turn(1,6600); c.press();
+    c.press(); c.turn(1,6575); c.press(); c.turn(1,6600); c.press();
     assert(c.pendingSave==0); c.pendingSave=-1;
     c.reset(); assert(c.state==Playing && !c.value.speed && !c.target());
     c.press(); c.turn(-1,6700); c.press();
@@ -235,7 +263,12 @@ int main() {
         }
         for(int j=0;j<=5;j++) {
             c.slot=j; c.menu=Slots; f.render(c);
-            if(j<5) { c.menu=Actions; f.render(c); c.menu=Confirm; f.render(c); }
+            if(j<5) {
+                for(auto menu:{Actions,Confirm,ConfirmLoad}) {
+                    c.menu=menu;
+                    for(c.choice=0;c.choice<c.actionCount();++c.choice) f.render(c);
+                }
+            }
         }
         for(auto &page:f.pages) assert(page[0]==0x40);
     }

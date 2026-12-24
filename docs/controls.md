@@ -34,4 +34,8 @@ Time is HH:MM:SS up to 99:59:59. Slow turns adjust five seconds. Sustained turni
 
 ## Presets
 
-Select PRESETS, click, turn through P1–P5 or BACK, and click the desired slot. Choose SAVE to store signed speed and the full configured interval. Saving is allowed mid-run. An occupied slot requires selecting OVERWRITE and clicking again. CANCEL is the default. LOAD appears only for occupied slots while stopped and never starts motion. BACK returns to the slot list. SAVED confirms the write and SAVE ERROR means it failed. Presets survive normal restarts. A full flash erase removes them.
+Select PRESETS, click, turn through P1–P5 or BACK, and click the desired slot. Turn to highlight an action in the bottom row and click to select it.
+
+- **LOAD** appears first on every occupied slot. When stopped, click it to recall the saved speed and full interval. During PLAY or PAUSED, select STOP+LOAD to end the run and clear progress, or leave CANCEL selected to keep the run. Loading always leaves the controller stopped.
+- **SAVE** stores signed speed and the full configured interval, including during a run. An empty slot offers SAVE and BACK. Replacing an occupied slot requires selecting OVERWRITE and clicking again. CANCEL is the default. SAVED confirms the write and SAVE ERROR means it failed.
+- **BACK** returns to the slot list. Choose BACK in the slot list to exit. Presets survive normal restarts. A full flash erase removes them.

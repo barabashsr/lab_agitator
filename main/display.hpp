@@ -73,6 +73,11 @@ struct Frame {
             x+=scale;
         }
     }
+    void centered(const char *s,int x,int y,bool lit=true) {
+        int width=-1;
+        for(auto p=s;*p;++p) width+=columns(*p)+1;
+        text(s,x-width/2,y,1,false,lit);
+    }
     void row(bool selected,bool editing,int y,int h,const char *name,const char *number,int size) {
         bool invert=selected && editing;
         if(invert) rect(0,y,128,h);
@@ -114,13 +119,26 @@ struct Frame {
                 text(c.slots[n].seconds?buf:"CONTINUOUS",124,25,1,true);
             } else if(n<5) text("EMPTY",124,19,1,true);
             rect(2,36,124,1);
-            snprintf(buf,sizeof buf,"OVERWRITE P%d",n+1);
-            const char *prompt=c.menu==Confirm?buf:c.menu==Slots?"TURN TO SELECT":"ACTION";
-            text(prompt,64-int(strlen(prompt))*3,40);
-            rect(0,51,128,13);
-            const char *actions[]={"LOAD","SAVE","BACK","CANCEL","OVERWRITE"};
-            const char *item=c.menu==Slots?(n==5?"EXIT":"PRESS FOR OPTIONS"):actions[c.action()];
-            text(item,64-int(strlen(item))*3,54,1,false,false);
+            if(c.menu==Slots) {
+                centered("TURN TO SELECT",64,40);
+                rect(0,51,128,13);
+                centered(n==5?"EXIT":"PRESS FOR OPTIONS",64,54,false);
+                return;
+            }
+            if(c.menu==Actions) centered("CHOOSE ACTION",64,40);
+            else {
+                snprintf(buf,sizeof buf,c.menu==Confirm?"OVERWRITE P%d":"END RUN FOR P%d",n+1);
+                centered(buf,64,40);
+            }
+            const char *actions[]={"LOAD","SAVE","BACK","CANCEL","OVERWRITE","STOP+LOAD"};
+            const int count=c.actionCount();
+            for(int i=0;i<count;++i) {
+                int x=128*i/count, w=128*(i+1)/count-x;
+                bool selected=c.choice==i;
+                if(selected) rect(x,51,w,13);
+                const char *item=actions[c.actionAt(i)];
+                centered(item,x+w/2,54,!selected);
+            }
             return;
         }
         speed(buf,c.value.speed);

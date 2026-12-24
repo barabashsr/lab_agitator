@@ -11,8 +11,8 @@ struct Setting {
 };
 enum State {Stopped, Playing, Paused};
 enum Field {RPM, Time, Presets, Pause};
-enum Menu {Home, Slots, Actions, Confirm};
-enum Action {Load, Save, Back, Cancel, Overwrite};
+enum Menu {Home, Slots, Actions, Confirm, ConfirmLoad};
+enum Action {Load, Save, Back, Cancel, Overwrite, StopLoad};
 
 // Only a complete, recent frame permits operation. A stalled I2C task
 // cannot keep the controller enabled indefinitely.
@@ -94,16 +94,19 @@ struct Controller {
         else value.seconds=draft=elapsed=0;
         edit=false;
     }
-    bool canLoad() const { return state==Stopped && slot<5 && used[slot]; }
-    Action action() const {
-        if(menu==Confirm) return choice ? Overwrite : Cancel;
-        if(canLoad() && choice==0) return Load;
-        return choice==int(canLoad()) ? Save : Back;
+    bool canLoad() const { return slot<5 && used[slot]; }
+    int actionCount() const { return menu==Actions && canLoad()?3:2; }
+    Action actionAt(int index) const {
+        if(menu==Confirm) return index ? Overwrite : Cancel;
+        if(menu==ConfirmLoad) return index ? StopLoad : Cancel;
+        if(canLoad() && index==0) return Load;
+        return index==int(canLoad()) ? Save : Back;
     }
+    Action action() const { return actionAt(choice); }
     void turn(int d,int64_t now) {
         if(menu==Slots) slot=(slot+6+d)%6;
         else if(menu!=Home) {
-            int n=menu==Actions && canLoad()?3:2;
+            int n=actionCount();
             choice=(choice+n+d)%n;
         } else if(!edit) {
             int n=state==Stopped?3:4;
@@ -128,7 +131,10 @@ struct Controller {
         } else if(menu!=Home) {
             switch(action()) {
             case Back: case Cancel: menu=Slots; choice=0; break;
-            case Load: value=slots[slot]; home(); break;
+            case Load:
+                if(state!=Stopped) { menu=ConfirmLoad; choice=0; break; }
+                [[fallthrough]];
+            case StopLoad: stop(); value=slots[slot]; break;
             case Save:
                 if(used[slot]) { menu=Confirm; choice=0; break; }
                 [[fallthrough]];
