@@ -6,13 +6,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'agitator-test-'));
-const credentials = {};
-for(const name of ['device']){
- const key=crypto.randomBytes(32).toString('hex');
- fs.writeFileSync(path.join(dir,name+'.sha256'),crypto.createHash('sha256').update(key).digest('hex'));
- credentials[name]=key;
-}
-const credential = n=>credentials[n];
+const deviceKey=crypto.randomBytes(32).toString('hex');
+fs.writeFileSync(path.join(dir,'device.sha256'),crypto.createHash('sha256').update(deviceKey).digest('hex'));
 const seed=crypto.randomBytes(32);
 fs.writeFileSync(path.join(dir,'pairing.hex'),seed.toString('hex'));
 const service=require('node:child_process').spawn(path.resolve(process.argv[2]),[],{cwd:dir,env:{...process.env,AGITATOR_DATA:dir},stdio:'ignore'});
@@ -22,8 +17,7 @@ const browser=await chromium.launch({headless:true,timeout:12000});
 const page=await browser.newPage({viewport:{width:390,height:844}});
 page.on('pageerror',e=>console.error(e.message));
 let c;try {
- assert.equal(service.exitCode,null);await page.goto(pageAddress);
- await page.waitForSelector('#login');
+ assert.equal(service.exitCode,null);
  await page.exposeFunction('deviceProof',nonce=>Array.from(crypto.createHmac('sha256',seed).update('PAIR').update(Buffer.from(nonce)).update('010023').digest().subarray(0,16)));
  // Test offline setup with an ATT-sized fake BLE transport and real Web Crypto.
  const network='Lab Wi-Fi 01', password='test-credential-only';
@@ -32,7 +26,7 @@ let c;try {
   const sent=JSON.stringify([req.url(),req.headers(),req.postData()]);
   if(sent.includes(network)||sent.includes(password))leaked=true;
  });
- await page.evaluate(()=>{
+ await page.addInitScript(()=>{
   const uuid='9c7d1300-c1d4-4247-a391-f34b1b263fa2';
   window.parts=[];
   let nonce;
@@ -52,7 +46,13 @@ let c;try {
    if(options.filters[0].services[0]===uuid)return ble;
   }}});
  });
- await page.evaluate(()=>document.querySelector('#near').disabled=false);
+ await page.goto(pageAddress);
+ await page.waitForSelector('#login');
+ await page.click('#near');
+ await page.fill('#code','010024',{timeout:3500});
+ await page.click('#pairSubmit');
+ await page.waitForFunction(()=>document.querySelector('#error').textContent.includes('incorrect'),null,{timeout:3500});
+ assert(await page.locator('#panel').isHidden());
  await page.click('#near');
  await page.fill('#code','010023',{timeout:3500});
  await page.click('#pairSubmit');
@@ -77,7 +77,7 @@ let c;try {
  assert.equal(await page.inputValue('#wifiPassword'),'');
  await page.click('#closeSetup');
  console.log('Offline BLE workflow, encryption, framing and HTTP isolation passed.');
- c=await mqtt.connectAsync('ws://127.0.0.1:18441/',{clientId:device,username:device,password:credential('device'),protocolVersion:4,reconnectPeriod:0,connectTimeout:8000,will:{topic:base+'availability',payload:'offline',qos:1,retain:true}});
+ c=await mqtt.connectAsync('ws://127.0.0.1:18441/',{clientId:device,username:device,password:deviceKey,protocolVersion:4,reconnectPeriod:0,connectTimeout:8000,will:{topic:base+'availability',payload:'offline',qos:1,retain:true}});
  const sub=await c.subscribeAsync(base+'command');assert.equal(sub[0].qos,0);
  const s={v:1,device,boot:'feed000000000001',revision:1,ack:0,seq:0,state:'stopped',oled_ok:true,nvs_ok:true,run:0,temp_c:null,interval_elapsed_ms:0,active_ms:0,pulses:0,presets:1,rpm_tenths:-219,duration_s:410,slots:[[2,40],...Array(9).fill(null)]};
  function sample(){s.ts_ms=Date.now();s.uptime_ms=++s.seq*1000;c.publish(base+'state',JSON.stringify(s))}
@@ -103,6 +103,7 @@ let c;try {
  const other=await browser.newPage({viewport:{width:360,height:720}});
  await other.goto(pageAddress);
  await other.click('#away',{timeout:6000});
+ assert.equal(await other.locator('#near').isVisible(),false);
  await c.publishAsync(base+'pair','098765');
  await other.fill('#code','098765');
  await other.click('#pairSubmit');
@@ -114,6 +115,10 @@ let c;try {
  await other.waitForSelector('#login',{timeout:4500});
  await other.close();
  await page.click('#closeDevices');
+ await page.click('#wifi');
+ await page.click('#find');
+ await page.waitForSelector('#wifiFields',{timeout:4000});
+ await page.click('#closeSetup');
  console.log('Online OLED code, independent browser cookies, persistence and revocation passed.');
  async function click(id,confirm){
   const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
