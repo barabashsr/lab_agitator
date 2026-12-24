@@ -32,19 +32,27 @@ var assets embed.FS
 var bootID = regexp.MustCompile("^[0-9a-f]{16}$")
 
 type Snapshot struct {
-	V        int    `json:"v"`
-	Device   string `json:"device"`
-	Boot     string `json:"boot"`
-	Seq      uint32 `json:"seq"`
-	Revision uint32 `json:"revision"`
-	Uptime   int64  `json:"uptime_ms"`
-	Time     int64  `json:"ts_ms"`
-	OLED     bool   `json:"oled_ok"`
-	Reveal   bool   `json:"reveal"`
-	State    string `json:"state"`
-	RPM      int    `json:"rpm_tenths"`
-	Seconds  int    `json:"duration_s"`
-	Ack      uint32 `json:"ack"`
+	V           int    `json:"v"`
+	Device      string `json:"device"`
+	Boot        string `json:"boot"`
+	Seq         uint32 `json:"seq"`
+	Revision    uint32 `json:"revision"`
+	Uptime      int64  `json:"uptime_ms"`
+	Time        int64  `json:"ts_ms"`
+	OLED        bool   `json:"oled_ok"`
+	Reveal      bool   `json:"reveal"`
+	State       string `json:"state"`
+	RPM         int    `json:"rpm_tenths"`
+	Seconds     int    `json:"duration_s"`
+	Ack         uint32 `json:"ack"`
+	Heartbeat   int    `json:"hb"`
+	RSSI        int    `json:"rssi"`
+	WifiDrops   uint32 `json:"wifi_drops"`
+	WifiReason  int    `json:"wifi_reason"`
+	Reset       int    `json:"reset"`
+	Connections uint32 `json:"mqtt_connections"`
+	Failed      uint32 `json:"publish_errors"`
+	Confirmed   uint32 `json:"confirmed"`
 }
 type Request struct {
 	Boot     string `json:"boot"`
@@ -95,6 +103,9 @@ func (b *Bridge) OnACLCheck(c *mqtt.Client, topic string, write bool) bool {
 func (b *Bridge) OnDisconnect(c *mqtt.Client, _ error, _ bool) {
 	if c.ID == device {
 		b.mu.Lock()
+		if !b.seen.IsZero() {
+			log.Printf("mqtt disconnected last_seq=%d last_age_ms=%d rssi=%d", b.state.Seq, time.Since(b.seen).Milliseconds(), b.state.RSSI)
+		}
 		b.connected = false
 		if b.access != nil {
 			b.access.clearCode()
@@ -134,13 +145,46 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 	if b.access != nil && (s.Boot != b.state.Boot || s.State != "stopped" || !s.OLED) {
 		b.access.clearCode()
 	}
+	now := time.Now()
+	before := b.linkState(now)
+	last := b.state
+	gap := now.Sub(b.seen).Milliseconds()
+	if b.seen.IsZero() {
+		gap = 0
+	}
 	b.data = append(b.data[:0], p.Payload...)
 	b.state = s
-	b.seen = time.Now()
+	b.seen = now
 	b.connected = true
+	after := b.linkState(now)
+	if before != after || last.Boot != s.Boot || last.Connections != s.Connections ||
+		last.WifiDrops != s.WifiDrops || last.Failed != s.Failed || s.Seq != last.Seq+1 {
+		log.Printf("telemetry %s->%s gap_ms=%d previous=%d seq=%d boot_changed=%t uptime_ms=%d lag_ms=%d rssi=%d wifi_drops=%d wifi_reason=%d reset=%d mqtt_connections=%d publish_errors=%d confirmed=%d",
+			before, after, gap, last.Seq, s.Seq, last.Boot != "" && last.Boot != s.Boot, s.Uptime, now.UnixMilli()-s.Time, s.RSSI, s.WifiDrops, s.WifiReason, s.Reset, s.Connections, s.Failed, s.Confirmed)
+	}
+	// No command slot, replay or acknowledgement number is consumed here.
+	if s.Heartbeat == 1 && after == "live" {
+		if err := b.publish([]byte(fmt.Sprintf("seen %s %d %d", s.Boot, s.Seq, s.Uptime))); err != nil {
+			log.Printf("receipt publish failed seq=%d", s.Seq)
+		}
+	}
+}
+func (b *Bridge) linkState(now time.Time) string {
+	switch {
+	case b.seen.IsZero():
+		return "waiting"
+	case !b.connected:
+		return "disconnected"
+	case now.Sub(b.seen) >= 4*time.Second:
+		return "stale"
+	case now.Sub(time.UnixMilli(b.state.Time)).Abs() >= 4*time.Second:
+		return "clock"
+	default:
+		return "live"
+	}
 }
 func (b *Bridge) live(now time.Time) bool {
-	return b.connected && now.Sub(b.seen) < 4*time.Second && now.Sub(time.UnixMilli(b.state.Time)).Abs() < 8*time.Second
+	return b.linkState(now) == "live"
 }
 func (b *Bridge) command(req Request, now time.Time) (uint32, error) {
 	b.mu.Lock()
@@ -212,7 +256,8 @@ func (b *Bridge) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api/state":
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"live": b.live(time.Now()), "sample": b.data, "received": b.seen.UnixMilli()})
+		state := b.linkState(time.Now())
+		json.NewEncoder(w).Encode(map[string]any{"live": state == "live", "connection": state, "sample": b.data, "received": b.seen.UnixMilli()})
 	case r.Method == "POST" && r.URL.Path == "/api/command":
 		var req Request
 		if !readJSON(w, r, &req) {

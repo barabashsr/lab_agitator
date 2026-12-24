@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,49 @@ import (
 	mqtt "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/packets"
 )
+
+func TestReturnHeartbeat(t *testing.T) {
+	b := testBridge(t)
+	client := &mqtt.Client{ID: device}
+	now := time.Now()
+	var receipts []string
+	b.publish = func(body []byte) error { receipts = append(receipts, string(body)); return nil }
+	s := Snapshot{Device: device, V: 1, Boot: "0000000000000012", Seq: 10, Revision: 2, Uptime: 2000, Time: now.UnixMilli(), State: "stopped", OLED: true, Heartbeat: 1}
+	sample := func() {
+		data, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.OnPublished(client, packets.Packet{TopicName: prefix + "state", Payload: data})
+	}
+	sample()
+	sample()
+	if len(receipts) != 1 || receipts[0] != "seen 0000000000000012 10 2000" || b.pending != 0 {
+		t.Fatal("bad receipt", receipts)
+	}
+	// Set receipt and device time equal to isolate the exact four-second boundary.
+	b.seen = time.UnixMilli(s.Time)
+	if b.linkState(b.seen.Add(3999*time.Millisecond)) != "live" || b.linkState(b.seen.Add(4*time.Second)) != "stale" {
+		t.Fatal("bad freshness window")
+	}
+	s.Seq++
+	s.Time -= 5000
+	sample()
+	if b.linkState(time.Now()) != "clock" || len(receipts) != 1 {
+		t.Fatal("old sample confirmed")
+	}
+	s.Seq++
+	s.Heartbeat = 0
+	s.Time = time.Now().UnixMilli()
+	sample()
+	if !b.live(time.Now()) || len(receipts) != 1 {
+		t.Fatal("legacy compatibility")
+	}
+	b.OnDisconnect(client, nil, false)
+	if b.linkState(time.Now()) != "disconnected" {
+		t.Fatal("disconnect")
+	}
+}
 
 func TestPanel(t *testing.T) {
 	key := strings.Repeat("a", 64)

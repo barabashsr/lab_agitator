@@ -365,6 +365,18 @@ function draw(data){
  $('status').textContent=online?({playing:'Работает',paused:'Пауза',stopped:'Остановлена'})[s.state]:(data.live?'Нет экрана':'Нет связи');
  $('status').dataset.live=online?'yes':'no';
  $('age').textContent=s?(link?'Bluetooth · ':'Сервер · ')+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
+ $('radio').hidden=!!link||s?.hb!==1;
+ if(!$('radio').hidden){
+  $('signal').textContent=(online?'':'Последние данные · ')+(s.rssi?'Wi-Fi '+s.rssi+' дБм':'Wi-Fi · нет замера')+' · Связь';
+  $('diagnostics').textContent=[
+   'С момента включения: '+timeString(Math.floor(s.uptime_ms/1000)),
+   'Отключений Wi-Fi: '+s.wifi_drops+' · Код: '+s.wifi_reason,
+   'Подключений MQTT: '+s.mqtt_connections,
+   'Отправлено: '+s.seq+' · Подтверждено до: '+(s.confirmed||'—'),
+   'Ошибок отправки: '+s.publish_errors,
+   'Код перезапуска: '+s.reset
+  ].join('\n');
+ }
  if(s){
   const reboot=current?.boot!==s.boot;
   if(reboot){discardEdit();waiting=null}
@@ -387,7 +399,9 @@ function draw(data){
  }
  if(!online){
   discardEdit();waiting=null;
-  notify(s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к Wi-Fi.');
+  notify(({stale:'Нет свежих данных от мешалки. Управление недоступно.',clock:'Проверьте время на мешалке и сервере. Управление недоступно.',
+   disconnected:'Связь мешалки с сервером прервана. Показаны последние данные.'})[data.connection]||
+   (s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к Wi-Fi.'));
  }
  else if(waiting&&s.ack===waiting.seq){
   const done=waiting;
@@ -406,7 +420,7 @@ function draw(data){
   notify('Нет подтверждения. Проверьте состояние мешалки перед повторной попыткой.');
   waiting=null;discardEdit();
  }
- else if(!waiting&&/Ждём подключения|Показаны последние|Связь потеряна|Ожидание связи/.test($('message').textContent))notify('');
+ else if(!waiting&&/Ждём подключения|Показаны последние|Связь потеряна|Ожидание связи|Нет свежих данных|Проверьте время/.test($('message').textContent))notify('');
  if(s&&!dirty&&!waiting&&(readSpeed()!==s.rpm_tenths||readTime()!==s.duration_s))reset();
  buttons();
 }
@@ -474,6 +488,7 @@ let bleDevice,channel,session=0;
 let link=null;
 function resetTransport(){
  current=waiting=confirming=null;online=false;discardEdit();
+ $('radio').hidden=true;
  $('check').close();buttons();
  $('status').textContent='Подключение';$('status').dataset.live='no';
  $('age').textContent='';

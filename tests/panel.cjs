@@ -151,11 +151,17 @@ let c;try {
  const s={v:1,device,boot:'feed000000000001',revision:1,ack:0,seq:0,state:'stopped',oled_ok:true,nvs_ok:true,run:0,temp_c:null,interval_elapsed_ms:0,active_ms:0,pulses:0,presets:1,rpm_tenths:-219,duration_s:410,slots:[[2,40],...Array(9).fill(null)]};
  function sample(){s.ts_ms=Date.now();s.uptime_ms=++s.seq*1000;c.publish(base+'state',JSON.stringify(s))}
  let messages=0,delaySet=false;
- let reveals=0;
+ let reveals=0,receipts=0;
  s.reveal=true;
+ Object.assign(s,{hb:1,rssi:-72,reset:1,wifi_drops:0,wifi_reason:0,mqtt_connections:1,publish_errors:0,confirmed:0});
  c.on('message',(topic,p,pk)=>{
   assert.equal(topic,base+'command'); assert(!pk.retain);assert.equal(pk.qos,0);
   if(p.toString()==='paired 098')return;
+  if(p.toString().startsWith('seen ')){
+   const [,boot,seq,uptime]=p.toString().split(' ');
+   assert.equal(boot,s.boot);assert(+seq>s.confirmed);assert.equal(+uptime,seq*1000);
+   receipts++;s.confirmed=+seq;return;
+  }
   if(p.toString().includes(' reveal ')){
    const [boot,seq,revision,time,...args]=p.toString().split(' ');
    assert.equal(boot,s.boot);assert.equal(+revision,s.revision);assert(+time<=s.uptime_ms);
@@ -184,6 +190,9 @@ let c;try {
  }
  sample();const interval=setInterval(sample,1000);interval.unref();
  await page.waitForFunction(()=>!document.querySelector('#toggle').disabled,null,{timeout:6000});
+  await page.waitForSelector('#signal',{timeout:3000});
+  assert((await page.innerText('#signal')).includes('-72'));
+  assert(receipts>0);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  const other=await browser.newPage({viewport:{width:360,height:720}});
  await other.goto(pageAddress);
@@ -298,6 +307,7 @@ let c;try {
  await page.waitForFunction(()=>document.querySelector('#networks').options.length===6,null,{timeout:4200});
  await page.click('#useLocal');
  await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
+ assert(await page.locator('#radio').isHidden());
  assert.equal(await page.locator('#setup').isVisible(),false);
  await page.click('#direct');
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:3000});

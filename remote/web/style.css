@@ -38,6 +38,9 @@
 .instrument{margin:12px 0;padding:16px 18px}
 .instrument .readouts{margin-top:14px}
 .instrument progress{margin:12px 0}
+#radio{margin-top:10px;padding-top:9px;border-top:1px solid #334455;font-size:13px;font-variant-numeric:tabular-nums}
+#radio summary{cursor:pointer;color:#a6dcd7}
+#diagnostics{margin-top:6px;white-space:pre-line}
 .controls{margin:0 0 8px}
 #message{font-size:13px;margin:6px 0}
 #message:empty{display:block}
