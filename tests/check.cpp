@@ -4,6 +4,14 @@
 #include <cstdio>
 
 int main() {
+    DisplayStatus panel;
+    assert(!panel.ready(0));
+    panel={0x3c,1000};
+    assert(panel.ready(1249) && !panel.ready(1250));
+    panel={0x3d,2000};
+    assert(panel.ready(2001));
+    panel={};
+    assert(!panel.ready(2002));
     Controller c;
     c.startStop(); assert(c.state==Stopped);
     c.value={125,88440};

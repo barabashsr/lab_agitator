@@ -14,6 +14,14 @@ enum Field {RPM, Time, Presets, Pause};
 enum Menu {Home, Slots, Actions, Confirm};
 enum Action {Load, Save, Back, Cancel, Overwrite};
 
+// Only a complete, recent frame permits operation. A stalled I2C task
+// cannot keep the controller enabled indefinitely.
+struct DisplayStatus {
+    int address=0;
+    int64_t sent=0;
+    bool ready(int64_t now) const { return address && now-sent<250; }
+};
+
 struct Controller {
     State state=Stopped;
     Field field=RPM;

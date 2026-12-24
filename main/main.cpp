@@ -10,42 +10,46 @@
 #include "freertos/queue.h"
 #include "nvs_flash.h"
 #include "nvs.h"
-#include <atomic>
+#include <cinttypes>
 
 namespace {
 constexpr auto pin(int n) {return static_cast<gpio_num_t>(n);}
 constexpr auto EN=pin(cfg::enable), DIR=pin(cfg::dir), STEP=pin(cfg::step);
 constexpr auto TAG="agitator";
-QueueHandle_t frames;
-std::atomic<bool> online{false};
+QueueHandle_t frames, displayResults, reports;
 nvs_handle_t store;
 bool storageOK=false;
 Controller ui;
 Motion motion;
 Pulse pulse;
 volatile uint32_t rate=0;
+volatile uint32_t ticks=0, pulses=0;
 volatile int heartbeat=0;
 volatile bool expired=false;
 
 bool IRAM_ATTR onTick(gptimer_handle_t,const gptimer_alarm_event_data_t*,void*) {
-    if(heartbeat) heartbeat=heartbeat-1;
-    if(!heartbeat && rate) {
+    ticks=ticks+1;
+    const int remaining=heartbeat;
+    if(remaining) heartbeat=remaining-1;
+    if(remaining==1) {
         rate=0;
         gpio_set_level(EN,cfg::enableLow);
         expired=true;
     }
-    gpio_set_level(STEP,pulse.tick(rate));
+    const bool high=pulse.tick(rate);
+    if(high) pulses=pulses+1;
+    gpio_set_level(STEP,high);
     return false;
 }
 
 void motorInit() {
     gpio_set_level(EN,cfg::enableLow);
-    gpio_config_t outputs={};
-    outputs.pin_bit_mask=(1ULL<<EN)|(1ULL<<DIR)|(1ULL<<STEP);
-    outputs.mode=GPIO_MODE_OUTPUT;
-    ESP_ERROR_CHECK(gpio_config(&outputs));
     gpio_set_level(STEP,0);
     gpio_set_level(DIR,cfg::cwHigh);
+    gpio_config_t outputs={};
+    outputs.pin_bit_mask=(1ULL<<EN)|(1ULL<<DIR)|(1ULL<<STEP);
+    outputs.mode=GPIO_MODE_INPUT_OUTPUT; // sample actual pad levels for bench checks
+    ESP_ERROR_CHECK(gpio_config(&outputs));
     gptimer_config_t conf={};
     conf.clk_src=GPTIMER_CLK_SRC_DEFAULT;
     conf.direction=GPTIMER_COUNT_UP;
@@ -68,7 +72,7 @@ void drive(int target,int64_t now) {
     static int64_t ready=0;
     int speed=motion.update(target,now);
     int sign=(speed>0)-(speed<0);
-    heartbeat=cfg::tickHz/4;
+    heartbeat=sign?cfg::tickHz/4:0;
     if(!sign) {
         rate=0;
         gpio_set_level(EN,cfg::enableLow);
@@ -91,6 +95,8 @@ void displayTask(void*) {
     config.scl_io_num=pin(cfg::scl);
     config.clk_source=I2C_CLK_SRC_DEFAULT;
     config.glitch_ignore_cnt=7;
+    // Keep an unplugged bus idle. A connected 400 kHz panel still needs external pull-ups.
+    config.flags.enable_internal_pullup=true;
     i2c_master_bus_handle_t bus;
     ESP_ERROR_CHECK(i2c_new_master_bus(&config,&bus));
     const uint8_t init[]={0,0xae,0xd5,0xa0,0xa8,63,0xd3,0,0x40,0x20,2,0xa1,0xc8,
@@ -117,9 +123,13 @@ void displayTask(void*) {
                 uint8_t cmd[]={0,uint8_t(0xb0+i),cfg::columnOffset,0x10};
                 ok=send(cmd,sizeof cmd) && send(frame.pages[i],129);
             }
-            online.store(ok);
+            if(ok) {
+                DisplayStatus status{dev.device_address,esp_timer_get_time()/1000};
+                xQueueOverwrite(displayResults,&status);
+            }
         }
-        online.store(false);
+        DisplayStatus offline{};
+        xQueueOverwrite(displayResults,&offline);
         ESP_ERROR_CHECK(i2c_master_bus_rm_device(oled));
         vTaskDelay(pdMS_TO_TICKS(500));
     }
@@ -147,6 +157,37 @@ bool saveSlot() {
 }
 bool low(int n) {return !gpio_get_level(pin(n));}
 int readEncoder() {return (low(cfg::encA)<<1)|low(cfg::encB);}
+
+// Keep serial formatting and any waits for a USB host out of the control loop.
+struct Report {
+    int64_t ms;
+    uint32_t ticks, pulses;
+    int oled, enable, step, dir, detents;
+    bool push, start;
+    State state;
+    Field field;
+    bool edit;
+    int speed, seconds, presets;
+    const char *notice;
+};
+
+void reportTask(void*) {
+    Report r;
+    const char *states[]={"STOPPED","PLAY","PAUSED"};
+    const char *fields[]={"RPM","TIME","PRESETS","PAUSE"};
+    for(;;) {
+        xQueueReceive(reports,&r,portMAX_DELAY);
+        char rpm[32],time[32];
+        Frame::speed(rpm,r.speed);
+        Frame::clock(time,r.seconds);
+        ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s field=%s%s oled=%s nvs=%s presets=%d "
+                 "enc=%d push=%d start=%d en=%d step=%d dir=%d ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
+                 r.ms,states[r.state],rpm,time,fields[r.field],r.edit?"*":"",
+                 r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
+                 storageOK?"ready":"failed",r.presets,r.detents,r.push,r.start,
+                 r.enable,r.step,r.dir,r.ticks,r.pulses,r.notice?" ":"",r.notice?r.notice:"");
+    }
+}
 }
 
 extern "C" void app_main() {
@@ -158,27 +199,43 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(gpio_config(&inputs));
     loadSlots();
     frames=xQueueCreate(1,sizeof(Frame));
-    configASSERT(frames);
+    displayResults=xQueueCreate(1,sizeof(DisplayStatus));
+    reports=xQueueCreate(1,sizeof(Report));
+    configASSERT(frames && displayResults && reports);
     BaseType_t created=xTaskCreate(displayTask,"oled",4096,nullptr,2,nullptr);
+    ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
+    created=xTaskCreate(reportTask,"status",4096,nullptr,1,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     vTaskPrioritySet(nullptr,5);
     Encoder encoder{readEncoder()};
     Button start,push;
     static Frame frame;
     int64_t last=esp_timer_get_time()/1000, redraw=0, until=0;
+    int64_t reportAt=last+1000;
+    int detents=0;
+    DisplayStatus display;
+    bool online=false;
     const char *notice=nullptr;
     for(;;) {
+        xQueueReceive(displayResults,&display,0);
         int64_t now=esp_timer_get_time()/1000;
+        bool ready=display.ready(now);
         bool ended=ui.advance(now-last);
         last=now;
         auto button=start.update(low(cfg::start),now);
         auto click=push.update(low(cfg::push),now);
         int delta=encoder.update(readEncoder());
-        if(!online.load() || expired || ended) {
+        detents+=delta;
+        bool report=ready!=online || expired || ended || delta ||
+                    button!=Button::None || click!=Button::None || now>=reportAt;
+        if(!ready || !online || expired || ended) {
             ui.stop();
-            start.requireRelease();
-            push.requireRelease();
-            encoder.sum=0;
+            if(ready) {
+                start.requireRelease();
+                push.requireRelease();
+                encoder.sum=0;
+            }
+            if(expired) {notice="WATCHDOG"; until=now+1200;}
             expired=false;
         } else if(button==Button::Down) {
             push.requireRelease();
@@ -188,9 +245,22 @@ extern "C" void app_main() {
         } else if(click==Button::Hold) ui.reset();
         else if(click==Button::Click) ui.press();
         else if(delta && !push.down) ui.turn(delta,now);
+        online=ready;
         drive(ui.target(),now);
         if(ui.pendingSave>=0) {
             notice=saveSlot()?"SAVED":"SAVE ERROR"; until=now+1200;
+        }
+        if(report) {
+            bool setting=ui.edit && ui.field==Time;
+            int seconds=setting?ui.draft:ui.value.seconds?ui.left():int(ui.runtime/1000);
+            int presets=0;
+            for(bool used:ui.used) presets+=used;
+            Report r{now,ticks,pulses,ready?display.address:0,
+                     gpio_get_level(EN),gpio_get_level(STEP),gpio_get_level(DIR),
+                     detents,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
+                     ui.value.speed,seconds,presets,now<until?notice:nullptr};
+            xQueueOverwrite(reports,&r);
+            reportAt=now+(ui.state==Playing?1000:2000);
         }
         if(now>=redraw) {
             frame.render(ui,now<until?notice:nullptr);
