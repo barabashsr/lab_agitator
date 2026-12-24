@@ -58,9 +58,13 @@ def listen(port, idle):
 if __name__ == "__main__":
     try:
         with serial.Serial(port=None, baudrate=115200, timeout=0.5) as device:
-            device.dtr = device.rts = False
+            # Follow ESP-IDF Monitor's no-reset sequence. Clearing DTR before
+            # RTS at open resets native USB Serial/JTAG on this Mac.
+            device.dtr = device.rts = True
             device.port = sys.argv[2]
             device.open()
+            device.rts = False
+            device.dtr = False
             device.reset_input_buffer()
             listen(device, sys.argv[1] == "idle")
     except KeyboardInterrupt:
