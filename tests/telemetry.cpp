@@ -50,7 +50,7 @@ int main() {
     }
     s.uptime=s.active=s.intervalElapsed=INT64_MAX;
     s.pulses=s.run=UINT32_MAX;
-    s.setting={-999,359999};
+    s.setting={-1500,359999};
     s.temperature=-550;
     assert(lab::encode(out,sizeof(out),s,"12345678901234567890123456789012",
                        UINT64_MAX,UINT32_MAX,INT64_MAX));
@@ -63,7 +63,7 @@ int main() {
     }
     assert(lab::encode(full,sizeof(full),s,"12345678901234567890123456789012",
                        UINT64_MAX,UINT32_MAX,INT64_MAX));
-    assert(strstr(full,"\"slots\":[[-999,359999]") && strstr(full,"[-999,359999]]}"));
+    assert(strstr(full,"\"slots\":[[-1500,359999]") && strstr(full,"[-1500,359999]]}"));
     lab::Radio radio{-119,255,255,UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX};
     assert(lab::encode(diagnostics,sizeof diagnostics,s,"12345678901234567890123456789012",
                        UINT64_MAX,UINT32_MAX,INT64_MAX,&radio));

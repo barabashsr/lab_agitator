@@ -17,9 +17,8 @@ inline int encode(char *out,size_t cap,const lab::Sample &s,uint32_t seq) {
         if(n<0) return 0;
         pos+=n;
     }
-    if(size_t(pos)+3>cap) return 0;
-    memcpy(out+pos,"]]",3);
-    return pos+2;
+    int tail=snprintf(out+pos,cap-pos,"],%d]",s.driveSpeed);
+    return tail>0 && size_t(pos+tail)<cap ? pos+tail : 0;
 }
 bool init();
 void offer(const lab::Sample &s);

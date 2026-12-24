@@ -7,7 +7,10 @@ int main() {
     Command c;
     auto parse=[&](const char *s){return decode(s,strlen(s),1,c);};
     assert(!parse("0000000000000002 1 1 100 start 1 10 0"));
-    assert(!parse("0000000000000001 1 1 100 start -1000 10 0"));
+    assert(parse("0000000000000001 1 1 100 start -1500 10 0"));
+    assert(parse("0000000000000001 1 1 100 start 1500 10 0"));
+    assert(!parse("0000000000000001 1 1 100 start -1501 10 0"));
+    assert(!parse("0000000000000001 1 1 100 start 1501 10 0"));
     assert(!parse("0000000000000001 1 1 100 start 1 10 0x"));
     assert(!parse("0000000000000001 1 1 100 load 0 0 11"));
     assert(parse("0000000000000001 1 1 100 start -1 10 0"));
@@ -40,6 +43,11 @@ int main() {
     ui.used[9]=true; ui.slots[9]={-7,410};
     assert(send(Operation::Start) && send(Operation::Load) && ui.state==Stopped && ui.value.speed==-7);
     assert(send(Operation::Stop));
+    ui.driveSpeed=-1250;
+    c.slot=0;
+    assert(!send(Operation::Start) && !send(Operation::Set));
+    assert(send(Operation::Stop));
+    ui.driveSpeed=0;
     const char *reveal="0000000000000001 100 1 101 reveal 0 0 0";
     assert(!parse(reveal)); // Local BLE command decoder
     assert(lab::decode(reveal,strlen(reveal),1,c,true));

@@ -15,6 +15,7 @@ struct Sample {
     int temperature, presets;
     bool oled, storage;
     Panel panel{};
+    int driveSpeed=0;
 };
 
 struct Radio {
@@ -49,7 +50,7 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
     if(!validId(id) || !s.setting.valid()) return false;
     char temp[16];
     Temperature::format(temp,s.temperature);
-    const char *state=s.state==Playing?"playing":s.state==Paused?"paused":"stopped";
+    const char *state=s.state==Playing?"playing":s.state==Paused?"paused":s.state==Slowing?"slowing":"stopped";
     int n=snprintf(out,len,
         "{\"v\":1,\"device\":\"%s\",\"boot\":\"%016" PRIx64 "\",\"seq\":%" PRIu32
         ",\"ts_ms\":%" PRId64 ",\"uptime_ms\":%" PRId64 ",\"run\":%" PRIu32
@@ -73,8 +74,8 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
                      ",\"publish_errors\":%" PRIu32 ",\"confirmed\":%" PRIu32,
                      radio->dbm,radio->reason,radio->reset,radio->wifiDrops,
                      radio->connections,radio->failed,radio->confirmed)) return false;
-    if(!add(",\"reveal\":true,\"revision\":%" PRIu32 ",\"ack\":%" PRIu32 ",\"result\":\"%s\",\"slots\":[",
-            s.panel.revision,s.panel.ack,s.panel.result)) return false;
+    if(!add(",\"drive_tenths\":%d,\"reveal\":true,\"revision\":%" PRIu32 ",\"ack\":%" PRIu32 ",\"result\":\"%s\",\"slots\":[",
+            s.driveSpeed,s.panel.revision,s.panel.ack,s.panel.result)) return false;
     for(int i=0;i<cfg::presetCount;++i) {
         if(i && !add("%s",",")) return false;
         if(!s.panel.occupied[i]) {if(!add("%s","null")) return false;}

@@ -55,6 +55,7 @@ struct Remote {
         result="stale";
         if(now<c.sampled || now-c.sampled>4500 || !c.value.valid()) return false;
         if(c.action!=Operation::Stop) {
+            if(ui.slowing()) {result="panel"; return false;}
             if(c.revision!=revision) return false;
             if(c.action!=Operation::Pause && (busy || ui.edit || ui.menu!=Home)) {result="panel"; return false;}
         }
@@ -92,7 +93,7 @@ struct Remote {
 // Display requests do not acknowledge motor commands or change settings.
 inline bool canReveal(const Controller &ui,const Command &c,const Remote &remote,
                       uint32_t previous,int64_t now,bool busy) {
-    return c.action==Operation::Reveal && !busy && ui.state==Stopped &&
+    return c.action==Operation::Reveal && !busy && ui.observed()==Stopped &&
            !ui.edit && ui.menu==Home && c.revision==remote.revision &&
            c.seq>previous && c.seq>remote.ack && now>=c.sampled && now-c.sampled<=4500;
 }

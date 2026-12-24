@@ -45,8 +45,11 @@ class StatusTest(unittest.TestCase):
             b"rpm=0.0 time=00:00:00", b"restored=1 autosaves=0 rpm=-2.8 time=00:00:15")
         self.assertIn("Idle check passed", self.check(data))
         for fault in (data.replace(b"restored=1", b"restored=0"),
+                      data.replace(b"-2.8", b"-150.1"),
                       data.replace(b"-2.8", b"+2.8", 1),
                       data.replace(b"00:00:15", b"00:60:15"),
                       data.replace(b"pulses=0", b"pulses=1")):
             with self.assertRaises(ValueError):
                 self.check(fault)
+        for rpm in (b"+150.0", b"-150.0", b"+100.0"):
+            self.assertIn("Idle check passed", self.check(data.replace(b"-2.8", rpm)))

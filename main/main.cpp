@@ -87,10 +87,12 @@ void motorInit() {
     ESP_ERROR_CHECK(gptimer_start(timer));
 }
 
-void drive(int target,int64_t now) {
+void drive(int64_t now,bool halt) {
     static int direction=0;
     static int64_t ready=0;
-    int speed=motion.update(target,now);
+    auto remaining=ui.state==Playing && ui.value.seconds ? ui.value.seconds*1000LL-ui.elapsed : -1;
+    int speed=motion.update(ui.target(),now,halt,remaining);
+    ui.driveSpeed=speed;
     int sign=(speed>0)-(speed<0);
     heartbeat=sign?cfg::tickHz/4:0;
     if(!sign) {
@@ -224,7 +226,7 @@ struct Report {
     State state;
     Field field;
     bool edit;
-    int speed, seconds, presets, temperature;
+    int speed, seconds, presets, temperature, driveSpeed;
     bool restored;
     uint32_t saves;
     const char *notice;
@@ -232,7 +234,7 @@ struct Report {
 
 void reportTask(void*) {
     Report r;
-    const char *states[]={"STOPPED","PLAY","PAUSED"};
+    const char *states[]={"STOPPED","PLAY","PAUSED","SLOWING"};
     const char *fields[]={"RPM","TIME","PRESETS","PAUSE"};
     for(;;) {
         xQueueReceive(reports,&r,portMAX_DELAY);
@@ -243,11 +245,11 @@ void reportTask(void*) {
         ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s temp_c=%s field=%s%s oled=%s nvs=%s presets=%d "
                  "restored=%d autosaves=%" PRIu32 " enc=%d enc_bad=%" PRIu32 " enc_drop=%" PRIu32
                  " push=%d start=%d en=%s step=%d dir=%d "
-                 "ticks=%" PRIu32 " pulses=%" PRIu32 " mqtt=%s%s%s",
+                 "ticks=%" PRIu32 " pulses=%" PRIu32 " drive_tenths=%d mqtt=%s%s%s",
                  r.ms,states[r.state],rpm,time,temperature,fields[r.field],r.edit?"*":"",
                  r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
                  storageOK?"ready":"failed",r.presets,r.restored,r.saves,r.detents,r.invalid,r.dropped,r.push,r.start,
-                 r.enable,r.step,r.dir,r.ticks,r.pulses,lab::status(),r.notice?" ":"",r.notice?r.notice:"");
+                 r.enable,r.step,r.dir,r.ticks,r.pulses,r.driveSpeed,lab::status(),r.notice?" ":"",r.notice?r.notice:"");
     }
 }
 }
@@ -325,7 +327,7 @@ extern "C" void app_main() {
         bool allowTurn=false;
         const bool blocked=!ready || !online || expired || ended;
         if(uint32_t ticket=setup::requested()) {
-            if(!blocked && !code.active() && ui.state==Stopped && ui.menu==Home &&
+            if(!blocked && !code.active() && ui.observed()==Stopped && ui.menu==Home &&
                !ui.edit && !input && !start.down && !push.down && setup::connected(ticket)) {
                 code.begin(ticket,now,esp_random());
                 setup::answer(ticket,code.digits);
@@ -353,6 +355,11 @@ extern "C" void app_main() {
             }
             if(expired) {notice="WATCHDOG"; until=now+1200;}
             expired=false;
+        } else if(ui.slowing()) {
+            // Keep the original hold alive so a pause can become a full stop.
+            if(button==Button::Hold) ui.stop();
+            ui.playOnRelease=false;
+            push.requireRelease();
         } else if(code.active()) {
             // The display owns both controls until dismissal. Never start on release.
             allowTurn=false;
@@ -426,7 +433,7 @@ extern "C" void app_main() {
             input=report=true;
         }
         online=ready;
-        drive(ui.target(),now);
+        drive(now,blocked);
         if(ui.pendingSave>=0) {
             bool saved=saveSlot();
             if(accepted && !saved) source.result="storage";
@@ -440,16 +447,20 @@ extern "C" void app_main() {
         }
         if(storageOK && autosave.begin(now,ui.value))
             xQueueOverwrite(saveRequests,&autosave.pending);
-        const bool transition=previous!=ui.state;
-        if(transition && previous==Stopped && ui.state==Playing) ++runNumber;
-        previous=ui.state;
+        const State observed=ui.observed();
+        const bool transition=previous!=observed;
+        if(transition && previous==Stopped && observed==Playing) ++runNumber;
+        if(transition) { report=true; redraw=0; }
+        if(previous==Slowing && observed!=Slowing) remote.changed();
+        previous=observed;
         const bool sample=transition || received || now>=nextSample;
         if(temperatures && (report || sample || now>=redraw)) xQueueReceive(temperatures,&temperature,0);
         int presets=0;
         if(report || sample) for(bool used:ui.used) presets+=used;
         if(sample) {
-            lab::Sample snapshot{now,ui.runtime,ui.elapsed,runNumber,pulses,ui.state,ui.value,
+            lab::Sample snapshot{now,ui.runtime,ui.elapsed,runNumber,pulses,observed,ui.value,
                                  temperature.at(now),presets,ready,storageOK};
+            snapshot.driveSpeed=ui.driveSpeed;
             snapshot.panel={remote.revision,remote.ack,remote.result};
             for(int i=0;i<cfg::presetCount;++i) {
                 snapshot.panel.slots[i]=ui.slots[i];
@@ -466,11 +477,11 @@ extern "C" void app_main() {
             int seconds=setting?ui.draft:ui.value.seconds?ui.left():int(ui.runtime/1000);
             Report r{now,ticks,pulses,ready?display.address:0,
                      enableStatus(),gpio_get_level(STEP),gpio_get_level(DIR),
-                     detents,encoder.invalid,drops,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
-                     ui.value.speed,seconds,presets,temperature.at(now),
+                     detents,encoder.invalid,drops,low(cfg::push),low(cfg::start),observed,ui.field,ui.edit,
+                     ui.value.speed,seconds,presets,temperature.at(now),ui.driveSpeed,
                      autosave.restored,autosave.writes,now<until?notice:nullptr};
             xQueueOverwrite(reports,&r);
-            reportAt=now+(ui.state==Playing?1000:2000);
+            reportAt=now+(observed==Playing||observed==Slowing?1000:2000);
         }
         if(input || now>=redraw) {
             if(code.active()) frame.renderCode(code,now);

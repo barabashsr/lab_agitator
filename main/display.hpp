@@ -16,7 +16,8 @@ struct Frame {
         }
     }
     static int columns(char c) { return c=='.'||c==':'?1:c==' '?3:5; }
-    void text(const char *s,int x,int y,int scale=1,bool right=false,bool lit=true) {
+    void text(const char *s,int x,int y,int scale=1,bool right=false,bool lit=true,int width=0) {
+        if(!width) width=scale;
         static constexpr char chars[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+.: ";
         static constexpr uint8_t font[][5]={
             {0x3e,0x41,0x41,0x41,0x3e}, // 0
@@ -62,16 +63,16 @@ struct Frame {
             {0x0,0x0,0x0}, // space
         };
         if(right) {
-            x+=scale;
-            for(auto p=s;*p;++p) x-=(columns(*p)+1)*scale;
+            x+=width;
+            for(auto p=s;*p;++p) x-=(columns(*p)+1)*width;
         }
         for(;*s;++s) {
             auto p=strchr(chars,*s);
             if(!p) continue;
-            for(int i=0;i<columns(*s);++i,x+=scale)
+            for(int i=0;i<columns(*s);++i,x+=width)
                 for(int j=0;j<7;++j)
-                    if(font[p-chars][i]&(1<<j)) rect(x,y+j*scale,scale,scale,lit);
-            x+=scale;
+                    if(font[p-chars][i]&(1<<j)) rect(x,y+j*scale,width,scale,lit);
+            x+=width;
         }
     }
     void centered(const char *s,int x,int y,bool lit=true) {
@@ -84,7 +85,8 @@ struct Frame {
         if(invert) rect(0,y,128,h);
         else if(selected) rect(0,y+1,2,h-2);
         text(name,5,y+(h-7)/2-(size==3 && cfg::oneWire>=0?6:0),1,false,!invert);
-        text(number,125,y+(h-size*7)/2,size,true,!invert);
+        // Keep the 21-pixel height and leave the temperature column clear.
+        text(number,125,y+(h-size*7)/2,size,true,!invert,size==3 && strlen(number)>5?2:size);
     }
     static void speed(char *s,int r) {
         int a=r<0?-r:r;
@@ -133,13 +135,14 @@ struct Frame {
         } else if(c.state==Paused) {
             rect(3,2,2,7,false); rect(7,2,2,7,false);
         } else rect(3,2,7,7,false);
-        text(c.state==Playing?"PLAY":c.state==Paused?"PAUSED":"STOPPED",14,2,1,false,false);
+        text(c.slowing()?"SLOWING":c.state==Playing?"PLAY":c.state==Paused?"PAUSED":"STOPPED",14,2,1,false,false);
         icon(link);
-        const char *title=c.menu!=Home || c.field==Presets?"PRESETS":
+        const char *title=c.slowing()?(c.state==Paused?"TO PAUSE":"TO STOP"):
+            c.menu!=Home || c.field==Presets?"PRESETS":
             c.field==Pause?(c.state==Playing?"PAUSE":"RESUME"):
             c.edit?(c.field==RPM?"EDIT RPM":"EDIT TIME"):
             c.value.speed<0?"CCW":c.value.speed?"CW":"--";
-        text(notice?notice:title,125,2,1,true,false);
+        text(notice && !c.slowing()?notice:title,125,2,1,true,false);
         if(c.menu!=Home) {
             int n=c.slot;
             snprintf(buf,sizeof buf,"P%d",n+1);
@@ -173,7 +176,7 @@ struct Frame {
             }
             return;
         }
-        speed(buf,c.value.speed);
+        speed(buf,c.slowing()?c.driveSpeed:c.value.speed);
         row(c.field==RPM,c.edit,12,26,"RPM",buf,3);
         if constexpr(cfg::oneWire>=0) {
             bool lit=!(c.field==RPM && c.edit);

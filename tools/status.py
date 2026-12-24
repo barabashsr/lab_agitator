@@ -11,7 +11,7 @@ def check_idle(fields, previous):
     expected = dict(state="STOPPED", nvs="ready",
                     push="0", start="0", step="0", pulses="0")
     if fields.get("restored") == "1":
-        if not re.fullmatch(r"0\.0|[+-]\d{1,2}\.\d", fields.get("rpm", "")):
+        if not re.fullmatch(r"0\.0|[+-](?:\d{1,2}\.\d|1[0-4]\d\.\d|150\.0)", fields.get("rpm", "")):
             raise ValueError("Invalid restored RPM")
         if not re.fullmatch(r"\d\d:[0-5]\d:[0-5]\d", fields.get("time", "")):
             raise ValueError("Invalid restored interval")

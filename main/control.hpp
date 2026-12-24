@@ -31,7 +31,8 @@ struct AutoSave {
         if(ok) { saved=pending; ++writes; }
     }
 };
-enum State {Stopped, Playing, Paused};
+// Slowing is reported while the drive ramps to a pending stop or pause.
+enum State {Stopped, Playing, Paused, Slowing};
 enum Field {RPM, Time, Presets, Pause};
 enum Menu {Home, Slots, Actions, Confirm, ConfirmLoad};
 enum Action {Load, Save, Back, Cancel, Overwrite, StopLoad};
@@ -67,6 +68,9 @@ struct Button {
 
 struct Controller {
     State state=Stopped;
+    int driveSpeed=0;
+    bool slowing() const { return state!=Playing && driveSpeed!=0; }
+    State observed() const { return slowing()?Slowing:state; }
     Field field=RPM;
     Menu menu=Home;
     Setting value, slots[cfg::presetCount];
@@ -107,7 +111,7 @@ struct Controller {
         return false;
     }
     void setSpeed(int s) {
-        // Zero silences STEP without changing the run clock or an explicit pause.
+        // Zero ramps down without changing the run clock or an explicit pause.
         value.speed=std::clamp(s,-cfg::maxSpeed,cfg::maxSpeed);
     }
     void reset() {

@@ -42,9 +42,9 @@ constexpr int encoderSign=1;
 constexpr const char *presetKeys[]={"p1","p2","p3","p4","p5","p6","p7","p8","p9","p10"};
 constexpr int presetCount=sizeof(presetKeys)/sizeof(presetKeys[0]);
 constexpr int stepsPerRev=200, microsteps=16;
-constexpr int maxSpeed=999; // tenths of RPM
+constexpr int maxSpeed=1500; // tenths of RPM
 constexpr int tickHz=20000, rampMsPerTenth=5;
 constexpr int columnOffset=0;
-static_assert(maxSpeed<=999 && maxSpeed*stepsPerRev*microsteps*2 < 600*tickHz,
+static_assert(maxSpeed<=1500 && maxSpeed*stepsPerRev*microsteps*2 < 600*tickHz,
               "Reduce the maximum speed or microstepping");
 }

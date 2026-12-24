@@ -337,7 +337,39 @@ int main() {
     Motion m;
     for(int i=0;i<5;i++) assert(m.update(5,i*5)==i+1);
     for(int i=0;i<10;i++) assert(m.update(-5,25+i*5)==4-i);
-    assert(!m.update(0,71));
+    assert(m.update(0,71)==-5);
+    for(int i=0;i<5;i++) assert(m.update(0,75+i*5)==-4+i);
+    static_assert(cfg::maxSpeed==1500);
+    for(int sign:{1,-1}) {
+        Motion ramp;
+        int top=sign*cfg::maxSpeed;
+        for(int ms=0;ms<7500;ms++)
+            assert(ramp.update(top,ms)==sign*(ms/5+1));
+        for(int ms=7500;ms<15000;ms++)
+            assert(ramp.update(0,ms)==sign*(14999-ms)/5);
+        assert(!ramp.speed);
+        // A short timed run starts braking before the deadline.
+        int peak=0;
+        for(int ms=0;ms<=10000;ms++) {
+            int previous=ramp.speed;
+            int speed=ramp.update(top,15000+ms,false,10000-ms);
+            assert(std::abs(previous-speed)<=1);
+            peak=std::max(peak,std::abs(speed));
+        }
+        assert(peak==1000 && !ramp.speed);
+        assert(ramp.update(top,26000)==sign);
+        assert(ramp.update(0,26001,true)==0); // fault cuts STEP immediately
+        Controller braking;
+        braking.value.speed=braking.driveSpeed=top;
+        braking.state=Playing;
+        braking.runButton(Button::Down);
+        assert(braking.observed()==Slowing && braking.state==Paused);
+        braking.runButton(Button::Hold);
+        assert(braking.observed()==Slowing && braking.state==Stopped);
+        braking.driveSpeed=0;
+        assert(braking.observed()==Stopped);
+        assert(!Setting({top+sign,10}).valid());
+    }
     for(int rpm:{1,5,10,125,cfg::maxSpeed}) {
         Pulse p; int count=0; bool prev=false;
         for(int i=0;i<60*cfg::tickHz;i++) {
@@ -348,7 +380,7 @@ int main() {
         assert(!p.tick(0) && !p.phase);
     }
     Frame f;
-    for(int rpm:{-999,0,999}) for(bool edit:{false,true}) {
+    for(int rpm:{-1500,-1000,-999,0,999,1000,1500}) for(bool edit:{false,true}) {
         c.stop(); c.value={rpm,10}; c.edit=edit;
         Frame baseline;
         baseline.render(c);
@@ -365,7 +397,7 @@ int main() {
             assert((changed>0)==(cfg::oneWire>=0));
         }
     }
-    for(int r:{-999,-1,0,1,999}) for(int s:{0,1,88440,359999}) {
+    for(int r:{-1500,-999,-1,0,1,999,1500}) for(int s:{0,1,88440,359999}) {
         c.value={r,s};c.stop();tapRun(c);
         for(int i=0;i<4;i++) {
             f.render(c); c.press(); f.render(c); c.press(); c.turn(1,7100);
