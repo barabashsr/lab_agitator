@@ -6,11 +6,17 @@ Open [the operator panel](https://frigate.polzaoil.ru:5443/agitator/) on a phone
 
 ## Pair an Android phone
 
-1. Install Espressif's [ESP BLE Provisioning](https://play.google.com/store/apps/details?id=com.espressif.provble) and allow nearby device access. Have the password for a 2.4 GHz WPA2-Personal network ready. Do not send it to the server or chat.
-2. With VMOT off and the ESP32 on USB, **hold the encoder knob down, tap RST and keep the knob down for two seconds**. Release it. Leave BOOT alone. Pairing mode never enters the motor control loop.
-3. Choose manual device selection in the app. Find `PROV_4EE55C` on this SuperMini. The display font omits the underscore. Use Security 1 if prompted. Enter the eight digits shown on the OLED as the proof of possession. Select the network and enter the Wi-Fi password on the phone.
-4. The panel should show WIFI OK and restart. Setup times out after three minutes without success. To try again or change networks repeat step 2. The code changes on each pairing boot. No ongoing BLE connection is needed. This uses the [ESP-IDF provisioning manager](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-reference/provisioning/wifi_provisioning.html).
-5. In the web panel check the set speed, duration, slots and last update. A missing probe is normal. On USB use `./tools/device.sh monitor`. Expect `mqtt=pair` before enrollment, then `wifi`, `clock`, `broker` and `online`. Provide DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443. BLE only supplies network settings. The device identity was provisioned separately over USB.
+The SuperMini tries the last verified Wi-Fi network immediately. Bluetooth advertises for the first five minutes of **every** boot in parallel with Wi-Fi. Opening Bluetooth setup leaves the current network connected until you submit a change. The original Espressif app and OLED code are retired.
+
+1. With VMOT off, turn on USB power or tap RST once. Leave the encoder and BOOT alone. Allow nearby device access for Chrome and enable Bluetooth on the phone.
+2. Open [the same panel](https://frigate.polzaoil.ru:5443/agitator/) in **Chrome on Android**. Use mobile data if the phone is away from a working network. Unlock with the usual operator key. **Set up Wi-Fi** works while the instrument is offline.
+3. Tap **Set up Wi-Fi → Find Agitator 01** and select **Agitator 01** in the browser picker. The browser asks for permission. There is no Bluetooth PIN.
+4. Type the exact network name and password for a 2.4 GHz WPA2-Personal network. The SSID takes 1–32 UTF-8 bytes and the password takes 8–63. Tap **Connect to Wi-Fi**. Keep the device stopped and the tab open. If the window has expired, stop the board and tap RST once to reopen it.
+5. The board tests the network in RAM for up to 20 seconds. It saves the new profile only after getting an IP address on that network, then starts the server connection. On failure it returns to the previous profile. A Wi-Fi success confirms local network access. The panel becomes live once MQTT also connects.
+
+USB reports `mqtt=pair` when there is no saved network, `joining` while testing a change, `wifi` during reconnect, `clock` during time sync, `broker` during the secure handshake and `online` on connection. The network needs DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443. BLE advertising stops at five minutes even if Wi-Fi is down. Local operation and saved Wi-Fi retries continue.
+
+The connection uses [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth) from the HTTPS panel. The page derives a setup-only key from the signed-in operator key with [HKDF](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey). The USB profile contains the same derived key. Each submission uses [AES-GCM](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams) with a new random IV and a per-attempt device challenge. Only encrypted fragments cross BLE. No Wi-Fi credentials are submitted to the server. Keep the operator key private. Browser Bluetooth support varies, so use Chrome on Android for setup.
 
 ## Operation
 
@@ -33,16 +39,16 @@ Commands use QoS 0 with no retention or retries. The server requires fresh devic
 
 ## Reproduce the installation
 
-Run from the agitator repository. Use a fresh [ESP-IDF build](firmware.md#toolchain) with Bluetooth enabled. The installation here uses `build-remote/`. Flash all three regions on a first install. For an already commissioned device keep the original keys.
+Run from the agitator repository. Use a fresh [ESP-IDF build](firmware.md#toolchain) with Bluetooth enabled. The installation here uses `build-onboard/`. Flash all three regions on a first install. For an already commissioned device keep the original keys.
 
 ```bash
 export IDF_COMPONENT_MANAGER=1
 source ../esp/v5.4/esp-idf/export.sh
-idf.py -B build-remote -G 'Unix Makefiles' -DSDKCONFIG="$PWD/build-remote/sdkconfig" -DAGITATOR_DEVKIT=OFF reconfigure build
+idf.py -B build-onboard -G 'Unix Makefiles' -DSDKCONFIG="$PWD/build-onboard/sdkconfig" -DAGITATOR_DEVKIT=OFF reconfigure build
 python tools/remote_profile.py
 ```
 
-The last command creates missing keys under `~/.config/lab/agitator-01/` with owner-only permissions and prepares a temporary profile. Back them up securely. When replacing the board or changing its key, verify the USB port, close the monitor and disconnect motor power. Run `python tools/remote_profile.py --port /dev/cu.usbmodem1101`. The tool checks the flash layout, writes only `labnet`, verifies it and reboots. Wi-Fi credentials live in the ESP-IDF default station NVS and the remote device key in `labnet`. Both are plaintext in flash. Clearing `labnet` via [the USB tool](mqtt.md#provision-once-the-lab-is-ready) disables network operation but leaves station settings and presets on flash.
+The last command creates missing keys under `~/.config/lab/agitator-01/` with owner-only permissions and prepares a temporary profile. Back them up securely. When replacing the board or changing its key, verify the USB port, close the monitor and disconnect motor power. Run `python tools/remote_profile.py --port /dev/cu.usbmodem1101`. The tool checks the flash layout, writes only `labnet`, verifies it and reboots. Wi-Fi credentials live in the `agitator/station` NVS record and the remote device key and setup key in `labnet`. Flash storage is plaintext. The old `wifi_paired` flag permits fallback to an existing verified ESP-IDF station profile until a new one is saved. Clearing `labnet` via [the USB tool](mqtt.md#provision-once-the-lab-is-ready) disables network operation but leaves station settings and presets on flash.
 
 Build on an ARM64 Mac with Go 1.25 or newer, Docker and Ansible. The playbook uses the existing inventory for connection details and checks the target host. It touches only this app and a marked block in the existing Nginx configuration. Nginx configuration validation precedes a graceful reload. The pre-install backup is `/opt/lab-agitator/nginx.before`. If a separate server deployment regenerates Nginx, reapply this playbook.
 
@@ -51,13 +57,15 @@ Build on an ARM64 Mac with Go 1.25 or newer, Docker and Ansible. The playbook us
 ansible-playbook -i ../security_bot/video-server/ansible/inventory/hosts.yml remote/deploy.yml
 ```
 
-To rotate a compromised operator key, move only `operator.txt` to secure storage, rerun `python tools/remote_profile.py` and redeploy. Device key rotation also requires USB provisioning. To take the panel offline, stop the `lab-agitator` container on vidsrv. Remove only the marked block from `/opt/nginx/nginx.conf` in place, test with `docker exec nginx nginx -t` and reload with `docker exec nginx nginx -s reload`. A server shutdown leaves motion running under local control.
+To rotate a compromised operator key, move only `operator.txt` to secure storage, rerun `python tools/remote_profile.py` and redeploy. After changing either key, update the USB profile as well. A previous operator key can still authorize Bluetooth until the setup key is replaced on the board. To take the panel offline, stop the `lab-agitator` container on vidsrv. Remove only the marked block from `/opt/nginx/nginx.conf` in place, test with `docker exec nginx nginx -t` and reload with `docker exec nginx nginx -s reload`. A server shutdown leaves motion running under local control.
 
 ## Local verification
 
 ```bash
 clang++ -std=c++17 -Wall -Wextra -Werror -Imain tests/remote.cpp -o /tmp/check-remote
 /tmp/check-remote
+clang++ -std=c++17 -Wall -Wextra -Werror -Imain tests/pairing.cpp -o /tmp/check-pairing
+/tmp/check-pairing
 (cd remote && go test ./... && go vet ./... && go build -o /tmp/agitator-panel .)
 work=$(mktemp -d)
 npm install --prefix "$work" mqtt@5.18.1 playwright-core@1.66.1
@@ -65,4 +73,4 @@ npm install --prefix "$work" mqtt@5.18.1 playwright-core@1.66.1
 NODE_PATH="$work/node_modules" node tests/panel.cjs /tmp/agitator-panel
 ```
 
-The browser test starts a local process with disposable keys and a simulated MQTT device. It exercises seven actions, confirms acknowledgements and checks the phone layout and offline lock. Use free loopback ports 18440 and 18441. Never point a simulator at a commissioned controller's broker.
+The browser test starts a local process with disposable keys and a simulated MQTT device. It exercises encrypted Wi-Fi setup with a mock Bluetooth transport, checks that the Wi-Fi fields stay out of HTTP requests, and verifies all seven remote actions, acknowledgements, phone layout and offline lock. Use free loopback ports 18440 and 18441. Never point a simulator at a commissioned controller's broker.
