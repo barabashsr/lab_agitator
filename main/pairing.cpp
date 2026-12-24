@@ -4,6 +4,7 @@
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
+#include "nvs.h"
 #include "freertos/event_groups.h"
 #include "wifi_provisioning/manager.h"
 #include "wifi_provisioning/scheme_ble.h"
@@ -51,6 +52,11 @@ void event(void*,esp_event_base_t,int32_t id,void*) {
     show("ESP BLE PROV");
     auto bits=xEventGroupWaitBits(events,BIT0|BIT1|BIT2,pdFALSE,pdFALSE,pdMS_TO_TICKS(180000));
     if(bits&BIT0) {
+        nvs_handle_t setup;
+        ESP_ERROR_CHECK(nvs_open("agitator",NVS_READWRITE,&setup));
+        ESP_ERROR_CHECK(nvs_set_u8(setup,"wifi_paired",1));
+        ESP_ERROR_CHECK(nvs_commit(setup));
+        nvs_close(setup);
         show("WIFI OK");
         xEventGroupWaitBits(events,BIT2,pdFALSE,pdFALSE,pdMS_TO_TICKS(30000));
         // Let the phone read success before restarting without the BLE stack.

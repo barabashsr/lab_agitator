@@ -214,6 +214,16 @@ void start() {
     static Config config{};
     link="fault";
     if(!load(config)) return;
+    if(config.web) {
+        // A board may contain station settings left by unrelated firmware.
+        nvs_handle_t setup;
+        uint8_t paired=0;
+        if(nvs_open("agitator",NVS_READONLY,&setup)==ESP_OK) {
+            nvs_get_u8(setup,"wifi_paired",&paired);
+            nvs_close(setup);
+        }
+        if(paired!=1) { link="pair"; return; }
+    }
     if(config.web && !(commands=xQueueCreate(2,sizeof(Command)))) return;
     samples=xQueueCreate(1,sizeof(Sample));
     events=xEventGroupCreate();
