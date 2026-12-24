@@ -36,7 +36,7 @@ class ProvisionTest(unittest.TestCase):
                 self.assertEqual(args[:2], ["0x8000", "0x1000"])
                 args[2].write_bytes(table.ljust(4096, b"\xff"))
             if operation == "flash_id":
-                self.assertEqual(command[10], "watchdog_reset")
+                self.assertEqual(command[10], "hard_reset" if chip == "esp32c6" else "watchdog_reset")
             if operation == failure:
                 raise subprocess.CalledProcessError(1, command)
 

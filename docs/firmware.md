@@ -52,9 +52,20 @@ AGITATOR_CHIP=esp32c6 AGITATOR_BUILD_DIR=build-c6 ./tools/device.sh flash "$PORT
 
 The helper checks the build target before accessing the board for a flash. A first install writes bootloader, application and partition table. For this controller, the 4 MB flash layout matches the C3. Follow the [remote profile steps](remote.md#reproduce-the-installation) with `python tools/remote_profile.py --chip esp32c6 --port "$PORT"` on a replacement board. Use the existing protected credentials for Agitator 01. Provision only one active board per identity. For a private lab broker use `--chip esp32c6` with [provision.py](mqtt.md#provision-once-the-lab-is-ready) instead. Both provisioning tools default to C3.
 
-The XIAO boot log identifies the selected antenna. Firmware powers the radio switch by driving GPIO3 low, waits 100 ms and sets GPIO14 high for U.FL or low for onboard. See [Seeed RF switching](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/). Leave both pins free of external wiring. If esptool 4.11 reports that watchdog reset is unavailable on C6 and USB stays silent after verification, release BOOT, tap RESET and rerun the idle check. The C3 watchdog reset recovery below is specific to C3.
+The XIAO boot log identifies the selected antenna. Firmware powers the radio switch by driving GPIO3 low, waits 100 ms and sets GPIO14 high for U.FL or low for onboard. See [Seeed RF switching](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/). Leave both pins free of external wiring. If USB stays silent after verification, release BOOT, tap RESET and rerun the idle check. The C3 watchdog reset recovery below is specific to C3.
 
 A bare XIAO can pass the USB idle test with `oled=offline` and zero pulses. This locks all motion. An already paired browser can provision Wi-Fi via Bluetooth. A new browser needs a working OLED to read the code. Presets, the last settings and Wi-Fi credentials live in local NVS. A server profile transfer leaves those records on the original board.
+
+### Verify an interrupted transfer
+
+Preserve the exact build directory used to flash. A rebuild can change the binary. Disconnect VMOT and the external supply, reconnect USB alone and confirm the serial number and port. The following check resets the XIAO and compares the bootloader, application and partition table with the local files. It does not write or erase flash. Expect three matching digests before checking idle.
+
+```bash
+AGITATOR_CHIP=esp32c6 AGITATOR_BUILD_DIR=build-c6 ./tools/device.sh verify "$PORT"
+./tools/device.sh idle "$PORT"
+```
+
+For the SuperMini, select `AGITATOR_CHIP=esp32c3` and its own build directory. If any digest fails, keep motor power disconnected and confirm the target, port and build before retrying the flash.
 
 ## Flashing the SuperMini
 

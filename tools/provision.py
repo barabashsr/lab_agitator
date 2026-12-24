@@ -87,7 +87,8 @@ def install(folder, port, image, chip="esp32c3"):
             tool("no_reset", "no_reset", "write_flash", hex(OFFSET), image)
             tool("no_reset", "no_reset", "verify_flash", hex(OFFSET), image)
     finally:
-        tool("no_reset", "watchdog_reset", "flash_id")
+        # esptool 4.11 disables watchdog reset on the C6 USB Serial/JTAG port.
+        tool("no_reset", "hard_reset" if chip == "esp32c6" else "watchdog_reset", "flash_id")
 
 
 def main():

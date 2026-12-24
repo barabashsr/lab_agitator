@@ -16,8 +16,8 @@
 
 - The first USB-only install verified the bootloader, application, partition table and remote profile. The boot log confirmed the external RF path. The bare board passed the idle check. The operator confirmed **Сервер** and a saved Wi-Fi network. **Нет экрана** is expected until the OLED is fitted. The controller locks motion in this state.
 - During the first test USB reported `sent=740 confirmed=740`, one MQTT connection, no Wi-Fi drops, no publish errors and zero STEP pulses. The broker received sequence 767 before the intentional update. This was a short test on the bench, with no motor or OLED connected.
-- The application update for the final pin map and background Wi-Fi scan reached 100% transfer. The port disappeared before verification. With VMOT off, match the XIAO by USB identity and check all three flash regions against the C6 build before commissioning.
-- Both target builds passed image checks. The three pin profiles passed host checks. The C++ sanitizer tests, nine Python tests, simulator, local mTLS broker, Go tests, race detector, vet and Chromium tests passed. Browser tests used a simulated MQTT device and direct BLE. No motion command was sent to the bare XIAO. Both documented MQTT samples matched their firmware encoders.
+- The application update for the final pin map and background Wi-Fi scan reached 100% transfer. The port disappeared before verification. With VMOT off, match the XIAO by USB identity and [verify all three flash regions](firmware.md#verify-an-interrupted-transfer) against the original C6 build before commissioning.
+- Both target builds passed image checks. The three pin profiles passed host checks. The C++ sanitizer tests, ten Python tests, simulator, local mTLS broker, Go tests, race detector, vet and Chromium tests passed. Browser tests used a simulated MQTT device and direct BLE. No motion command was sent to the bare XIAO. Both documented MQTT samples matched their firmware encoders.
 
 ## Dropout investigation
 
