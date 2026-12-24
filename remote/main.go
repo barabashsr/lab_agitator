@@ -40,6 +40,7 @@ type Snapshot struct {
 	Uptime   int64  `json:"uptime_ms"`
 	Time     int64  `json:"ts_ms"`
 	OLED     bool   `json:"oled_ok"`
+	Reveal   bool   `json:"reveal"`
 	State    string `json:"state"`
 	RPM      int    `json:"rpm_tenths"`
 	Seconds  int    `json:"duration_s"`
@@ -96,7 +97,7 @@ func (b *Bridge) OnDisconnect(c *mqtt.Client, _ error, _ bool) {
 		b.mu.Lock()
 		b.connected = false
 		if b.access != nil {
-			b.access.code = ""
+			b.access.clearCode()
 		}
 		b.mu.Unlock()
 	}
@@ -110,16 +111,12 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 	if p.TopicName == prefix+"availability" && string(p.Payload) == "offline" {
 		b.connected = false
 		if b.access != nil {
-			b.access.code = ""
+			b.access.clearCode()
 		}
 		return
 	}
 	if p.TopicName == prefix+"pair" && !p.FixedHeader.Retain && p.FixedHeader.Qos == 0 && !p.FixedHeader.Dup && b.access != nil {
-		b.access.code = ""
-		if threeDigits.Match(p.Payload) && b.live(time.Now()) && b.state.State == "stopped" && b.state.OLED {
-			b.access.code = string(p.Payload)
-			b.access.until = time.Now().Add(codeLife)
-		}
+		b.receiveCode(string(p.Payload), time.Now())
 		return
 	}
 	if p.TopicName != prefix+"state" || p.FixedHeader.Retain {
@@ -135,7 +132,7 @@ func (b *Bridge) OnPublished(c *mqtt.Client, p packets.Packet) {
 		b.pending = 0
 	}
 	if b.access != nil && (s.Boot != b.state.Boot || s.State != "stopped" || !s.OLED) {
-		b.access.code = ""
+		b.access.clearCode()
 	}
 	b.data = append(b.data[:0], p.Payload...)
 	b.state = s

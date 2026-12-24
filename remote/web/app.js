@@ -19,7 +19,7 @@ function unlock(){
  $('error').textContent=$('code').value='';
  poll();
 }
-let onlinePair=false,mode='',proofChannel,checking=false;
+let onlinePair=false,canReveal=false,mode='',proofChannel,checking=false;
 function back(){
  mode='';proofChannel=null;closeBluetooth();
  $('loginTitle').textContent='Подключение';
@@ -29,14 +29,45 @@ function back(){
 }
 function enter(method){
  mode=method;
+ $('retryCode').hidden=true;
+ $('code').disabled=$('pairSubmit').disabled=false;
  $('loginTitle').textContent=method==='ble'?'Через Bluetooth':'Через интернет';
  $('how').textContent=method==='ble'
   ?'Введите три цифры с экрана мешалки до конца отсчёта. На каждый код даётся одна попытка.'
   :'На остановленной мешалке выделите PRESETS, не открывая меню. Удерживайте ручку две секунды и отпустите. Введите код с экрана или попросите человека рядом с мешалкой прочитать его вам.';
  $('choices').hidden=true;$('pairForm').hidden=false;
  $('error').textContent=$('code').value='';
- $('code').focus();
+ if(method==='online'&&canReveal)requestDisplay();
+ else $('code').focus();
 }
+async function requestDisplay(){
+ const ticket=session;
+ $('how').textContent='Запрашиваем код на экране мешалки…';
+ $('error').textContent=$('code').value='';
+ $('retryCode').hidden=$('code').disabled=$('pairSubmit').disabled=true;
+ try{
+  const result=await request('reveal',{});
+  const deadline=Date.now()+6000;
+  while(!result.manual&&ticket===session){
+   if((await request('session')).ready)break;
+   if(Date.now()>deadline)throw Error('Мешалка не ответила. Выйдите из меню и повторите запрос.');
+   await new Promise(resolve=>setTimeout(resolve,350));
+  }
+  if(ticket!==session)return;
+  $('how').textContent='Введите три цифры с экрана мешалки. Если вы далеко, попросите человека рядом прочитать код. На каждый код даётся одна попытка.';
+ }catch(e){
+  if(ticket!==session)return;
+  $('error').textContent=errorText(e);
+  $('how').textContent='Для ручного подключения остановите мешалку, выделите PRESETS на главном экране и удерживайте ручку две секунды.';
+  $('retryCode').hidden=false;
+ }finally{
+  if(ticket===session){
+   $('code').disabled=$('pairSubmit').disabled=false;
+   $('code').focus();
+  }
+ }
+}
+$('retryCode').onclick=requestDisplay;
 async function discover(){
  if(paired||checking)return;
  checking=true;
@@ -45,10 +76,11 @@ async function discover(){
   if(paired)return;
   if(data.paired){if(!mode)unlock();return}
   onlinePair=data.online;
+  canReveal=data.reveal;
   $('presence').textContent=onlinePair?'В сети':'Нет связи';
   $('presence').dataset.live=onlinePair?'yes':'no';
   $('away').disabled=!onlinePair;
-  $('awayHint').textContent=onlinePair?'Из любого места. Попросите человека рядом с мешалкой прочитать код с экрана.':'Доступно, когда мешалка подключена к серверу.';
+  $('awayHint').textContent=onlinePair?(canReveal?'Код появится на экране остановленной мешалки. Выйдите из меню перед запросом.':'Попросите человека рядом с мешалкой прочитать код с экрана.'):'Доступно, когда мешалка подключена к серверу.';
   $('away').classList.toggle('primary',onlinePair);
   $('near').classList.toggle('primary',!onlinePair);
  }catch{
@@ -99,6 +131,7 @@ $('pairForm').onsubmit=async e=>{
  }catch(e){
   if(ticket===session){
    if(mode==='ble')back();
+   else if(canReveal)$('retryCode').hidden=false;
    $('code').value='';$('error').textContent=errorText(e);
   }
  }finally{$('pairSubmit').disabled=$('cancelPair').disabled=false}

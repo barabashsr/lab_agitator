@@ -41,13 +41,94 @@ type budget struct {
 // Access and the current MQTT snapshot share Bridge.mu. Only session digests
 // and non-secret display metadata survive a restart.
 type Access struct {
-	secret   []byte
-	file     string
-	sessions map[string]Browser
-	claims   map[string]challenge
-	limits   map[string]budget
-	code     string
-	until    time.Time
+	secret          []byte
+	file            string
+	sessions        map[string]Browser
+	claims          map[string]challenge
+	limits          map[string]budget
+	code            string
+	until           time.Time
+	viewer, request string
+	requests        budget
+	misses          int
+}
+
+func (a *Access) clearCode() {
+	a.code, a.viewer, a.request = "", "", ""
+	a.until = time.Time{}
+}
+
+func (b *Bridge) receiveCode(payload string, now time.Time) {
+	a := b.access
+	if !b.live(now) || b.state.State != "stopped" || !b.state.OLED {
+		a.clearCode()
+		return
+	}
+	if id, digits, tagged := strings.Cut(payload, " "); tagged {
+		// Only the matching outstanding browser can use an automatic reveal.
+		if id == "" || id != a.request || !now.Before(a.until) {
+			return
+		}
+		if digits == "can" {
+			a.clearCode()
+			return
+		}
+		if a.code == "" && threeDigits.MatchString(digits) {
+			a.code = digits
+			// Leave time for the request and response on the wire.
+			a.until = now.Add(codeLife - 5*time.Second)
+		}
+		return
+	}
+	// A physical PRESETS hold works independently of browser requests.
+	a.clearCode()
+	if threeDigits.MatchString(payload) {
+		a.code = payload
+		a.until = now.Add(codeLife)
+	}
+}
+
+func (b *Bridge) requestCode(w http.ResponseWriter, claim string, now time.Time) {
+	a, s := b.access, b.state
+	if !b.live(now) || !s.OLED || s.State != "stopped" || !s.Reveal || s.Seq == 0 || s.Revision == 0 || b.pending != 0 {
+		http.Error(w, "Остановите мешалку, выйдите из меню и проверьте связь с сервером.", 409)
+		return
+	}
+	if a.request != "" {
+		if claim == a.viewer {
+			json.NewEncoder(w).Encode(map[string]bool{"requested": true})
+			return
+		}
+		http.Error(w, "Код уже запрошен в другом браузере. Нажмите ручку для отмены или дождитесь окончания отсчёта.", 409)
+		return
+	}
+	if a.code != "" {
+		json.NewEncoder(w).Encode(map[string]bool{"manual": true})
+		return
+	}
+	if a.misses >= 3 {
+		http.Error(w, "После трёх ошибок получите код вручную на мешалке или подключитесь через Bluetooth.", 429)
+		return
+	}
+	if !now.Before(a.requests.until) {
+		a.requests = budget{until: now.Add(10 * time.Minute)}
+	}
+	if a.requests.count >= 3 {
+		http.Error(w, "Слишком много запросов. Подождите до десяти минут или получите код вручную.", 429)
+		return
+	}
+	msg := fmt.Sprintf("%s %d %d %d reveal 0 0 0", s.Boot, s.Seq, s.Revision, s.Uptime)
+	if err := b.publish([]byte(msg)); err != nil {
+		http.Error(w, "Не удалось запросить код.", 409)
+		return
+	}
+	token := rand.Text()
+	a.viewer = a.digest(token)
+	a.request = fmt.Sprint(s.Seq)
+	a.until = now.Add(6 * time.Second)
+	a.requests.count++
+	setCookie(w, claimName, token, codeLife)
+	json.NewEncoder(w).Encode(map[string]bool{"requested": true})
 }
 
 func loadAccess(secret []byte, dir string) (*Access, error) {
@@ -122,7 +203,7 @@ func (a *Access) prune(now time.Time) {
 		}
 	}
 	if !now.Before(a.until) {
-		a.code = ""
+		a.clearCode()
 	}
 }
 func (a *Access) allow(ip string, now time.Time) bool {
@@ -167,11 +248,13 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 	_, paired := a.sessions[me]
 	respond := func(v any) { json.NewEncoder(w).Encode(v) }
 	route := r.Method + " " + r.URL.Path
+	claim := a.digest(cookie(r, claimName))
 	if route == "GET /api/session" {
-		respond(map[string]bool{"paired": paired, "online": b.live(now)})
+		respond(map[string]bool{"paired": paired, "online": b.live(now), "reveal": b.state.Reveal,
+			"ready": a.viewer == claim && a.code != "" && b.live(now)})
 		return true
 	}
-	if route == "POST /api/challenge" || route == "POST /api/pair" {
+	if route == "POST /api/challenge" || route == "POST /api/pair" || route == "POST /api/reveal" {
 		if paired {
 			http.Error(w, "Браузер уже подключён. Обновите страницу.", 409)
 			return true
@@ -180,7 +263,12 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "Слишком много попыток. Подождите две минуты.", 429)
 			return true
 		}
-		claim := a.digest(cookie(r, claimName))
+		if route == "POST /api/reveal" {
+			if readJSON(w, r, &struct{}{}) {
+				b.requestCode(w, claim, now)
+			}
+			return true
+		}
 		if route == "POST /api/challenge" {
 			delete(a.claims, claim)
 			if len(a.claims) >= 64 {
@@ -209,11 +297,17 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 				proof, err := hex.DecodeString(p.Proof)
 				valid = ok && err == nil && hmac.Equal(proof, a.mac("PAIR", c.nonce, []byte(p.Code))[:16])
 			case "online":
-				if a.code != "" && b.live(now) && b.state.State == "stopped" && b.state.OLED {
+				if a.code != "" && (a.viewer == "" || a.viewer == claim) && b.live(now) && b.state.State == "stopped" && b.state.OLED {
 					valid = hmac.Equal([]byte(p.Code), []byte(a.code))
+					if !valid && a.viewer != "" {
+						a.misses++
+					}
 					// One guess per physical reveal, including incorrect guesses.
 					b.publish([]byte("paired " + a.code))
-					a.code = ""
+					if a.viewer != "" {
+						setCookie(w, claimName, "", -time.Second)
+					}
+					a.clearCode()
 				}
 			}
 		}
@@ -221,6 +315,8 @@ func (b *Bridge) accessAPI(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "Код неверный или устарел. Получите новый код на мешалке.", 409)
 			return true
 		}
+		a.misses = 0
+		a.requests = budget{}
 		if len(a.sessions) >= 128 {
 			http.Error(w, "Отключите старый браузер и повторите попытку.", 409)
 			return true

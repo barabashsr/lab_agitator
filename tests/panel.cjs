@@ -151,9 +151,17 @@ let c;try {
  const s={v:1,device,boot:'feed000000000001',revision:1,ack:0,seq:0,state:'stopped',oled_ok:true,nvs_ok:true,run:0,temp_c:null,interval_elapsed_ms:0,active_ms:0,pulses:0,presets:1,rpm_tenths:-219,duration_s:410,slots:[[2,40],...Array(9).fill(null)]};
  function sample(){s.ts_ms=Date.now();s.uptime_ms=++s.seq*1000;c.publish(base+'state',JSON.stringify(s))}
  let messages=0;
+ let reveals=0;
+ s.reveal=true;
  c.on('message',(topic,p,pk)=>{
   assert.equal(topic,base+'command'); assert(!pk.retain);assert.equal(pk.qos,0);
   if(p.toString()==='paired 098')return;
+  if(p.toString().includes(' reveal ')){
+   const [boot,seq,revision,time,...args]=p.toString().split(' ');
+   assert.equal(boot,s.boot);assert.equal(+revision,s.revision);assert(+time<=s.uptime_ms);
+   assert.deepEqual(args,['reveal','0','0','0']);
+   reveals++;c.publish(base+'pair',seq+' 098');return;
+  }
   operate(p.toString(),false);
  });
  function operate(text,local){
@@ -176,8 +184,9 @@ let c;try {
  await other.goto(pageAddress);
  await other.click('#away',{timeout:6000});
  assert.equal(await other.locator('#near').isVisible(),false);
- await c.publishAsync(base+'pair','098');
  await other.fill('#code','098');
+ assert.equal(reveals,1);
+ assert((await other.innerText('#how')).includes('Введите три цифры'));
  await other.click('#pairSubmit');
  await other.waitForSelector('#panel',{timeout:5000});
  await other.reload();await other.waitForSelector('#panel',{timeout:5000});

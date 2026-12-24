@@ -20,7 +20,8 @@
 <p id="awayHint">Доступно, когда мешалка подключена к серверу.</p>
 </div>
 <form id="pairForm" hidden>
-<p id="how"></p>
+<p id="how" role="status"></p>
+<button id="retryCode" type="button" hidden>Запросить код ещё раз</button>
 <label>Код с экрана мешалки<input id="code" type="text" inputmode="numeric" pattern="[0-9]{3}" minlength="3" maxlength="3" placeholder="000" autocomplete="one-time-code" required></label>
 <button class="primary" id="pairSubmit">Подключить браузер</button>
 <button type="button" class="link" id="cancelPair">Назад</button>

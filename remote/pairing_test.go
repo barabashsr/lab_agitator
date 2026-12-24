@@ -141,3 +141,91 @@ func TestCrossOrigin(t *testing.T) {
 		}
 	}
 }
+
+func revealBridge(t *testing.T) *Bridge {
+	b := testBridge(t)
+	b.state.Reveal = true
+	b.state.Boot = "0000000000000001"
+	b.state.Seq = 45
+	b.state.Revision = 3
+	b.state.Uptime = 700
+	return b
+}
+func TestRequestedCode(t *testing.T) {
+	b := revealBridge(t)
+	var sent []string
+	b.publish = func(p []byte) error { sent = append(sent, string(p)); return nil }
+	for _, state := range []string{"playing", "paused"} {
+		b.state.State = state
+		api(t, b, "reveal", "{}", nil, 409)
+	}
+	b.state.State = "stopped"
+	b.connected = false
+	api(t, b, "reveal", "{}", nil, 409)
+	b.connected = true
+	w := api(t, b, "reveal", "{}", nil, 200)
+	claim := w.Result().Cookies()[0]
+	if !claim.HttpOnly || !claim.Secure || claim.Name != claimName || len(sent) != 1 || sent[0] != "0000000000000001 45 3 700 reveal 0 0 0" {
+		t.Fatal("request not isolated")
+	}
+	api(t, b, "reveal", "{}", claim, 200)
+	api(t, b, "reveal", "{}", nil, 409)
+	if len(sent) != 1 {
+		t.Fatal("repeated request replaced code")
+	}
+	offerCode(b, "44 123", false)
+	offerCode(b, "45 123", true)
+	if b.access.code != "" {
+		t.Fatal("accepted old response")
+	}
+	offerCode(b, "45 023", false)
+	for _, c := range []*http.Cookie{nil, claim} {
+		w = api(t, b, "session", "", c, 200)
+		if strings.Contains(w.Body.String(), "023") || strings.Contains(w.Body.String(), `"ready":true`) != (c == claim) {
+			t.Fatal("code privacy")
+		}
+	}
+	good := `{"mode":"online","code":"023"}`
+	api(t, b, "pair", good, nil, 409)
+	api(t, b, "pair", good, claim, 200)
+	api(t, b, "pair", good, claim, 409)
+	if len(sent) != 2 || sent[1] != "paired 023" {
+		t.Fatal("unconsumed code")
+	}
+}
+func TestRevealAttempts(t *testing.T) {
+	b := revealBridge(t)
+	for i := 0; i < 3; i++ {
+		b.state.Seq++
+		claim := api(t, b, "reveal", "{}", nil, 200).Result().Cookies()[0]
+		response := fmt.Sprintf("%d 023", b.state.Seq)
+		offerCode(b, response, false)
+		api(t, b, "pair", `{"mode":"online","code":"001"}`, claim, 409)
+		offerCode(b, response, false)
+		if b.access.code != "" {
+			t.Fatal("replay")
+		}
+	}
+	b.access.requests = budget{}
+	api(t, b, "reveal", "{}", nil, 429)
+	offerCode(b, "321", false)
+	api(t, b, "pair", `{"mode":"online","code":"321"}`, nil, 200)
+	if b.access.misses != 0 {
+		t.Fatal("physical recovery failed")
+	}
+}
+
+func TestRevealExpiryAndCancellation(t *testing.T) {
+	b := revealBridge(t)
+	claim := api(t, b, "reveal", "{}", nil, 200).Result().Cookies()[0]
+	b.access.until = time.Now().Add(-time.Second)
+	offerCode(b, "45 023", false)
+	api(t, b, "pair", `{"mode":"online","code":"023"}`, claim, 409)
+	b.state.Seq++
+	api(t, b, "reveal", "{}", nil, 200)
+	offerCode(b, "46 023", false)
+	offerCode(b, "46 can", false)
+	if b.access.viewer != "" || b.access.code != "" {
+		t.Fatal("cancel failed")
+	}
+}
