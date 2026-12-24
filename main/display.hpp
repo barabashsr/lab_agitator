@@ -1,6 +1,6 @@
 #pragma once
 #include "control.hpp"
-#include "dial.hpp"
+#include "pair_code.hpp"
 #include "temperature.hpp"
 #include <cstdio>
 #include <cstring>
@@ -93,21 +93,37 @@ struct Frame {
     static void clock(char *s,int64_t t) {
         snprintf(s,32,"%02d:%02d:%02d",int(t/3600%100),int(t/60%60),int(t%60));
     }
-    void renderDial(const PairDial &dial) {
+    void renderCode(const PairCode &code,int64_t now) {
         memset(pages,0,sizeof pages);
         for(auto &page:pages) page[0]=0x40;
-        centered(dial.ticket?"PAIR BY BLE":"PAIR ONLINE",64,2);
-        for(unsigned i=0;i<6;++i) {
-            int x=5+i*20;
-            bool selected=i==dial.index;
-            if(selected) rect(x-2,14,19,27);
-            char digit[2]={i>dial.index?'-':dial.digits[i],0};
-            text(digit,x,17,3,false,!selected);
-        }
-        centered("TURN AND CLICK",64,44);
-        centered("HOLD TO CANCEL",64,55);
+        centered(code.ticket?"BLUETOOTH PAIRING":"ONLINE PAIRING",64,2);
+        text(code.digits,11,16,3);
+        char buf[32];
+        snprintf(buf,sizeof buf,"EXPIRES IN %d S",int((code.until-now+999)/1000));
+        centered(buf,64,43);
+        centered("CLICK TO CANCEL",64,55);
     }
-    void render(const Controller &c,const char *notice=nullptr,int temperature=Temperature::unavailable) {
+    // Nine pixels between STOPPED and the longest right-aligned notice.
+    void icon(Connection link) {
+        if(link==Connection::Hidden) return;
+        if(link==Connection::Offline) {
+            for(int i=0;i<7;++i) {
+                rect(60+i,2+i,1,1,false);
+                rect(66-i,2+i,1,1,false);
+            }
+            return;
+        }
+        rect(63,8,1,1,false);
+        rect(62,5,3,1,false);
+        rect(60,6,2,1,false);rect(65,6,2,1,false);
+        if(link==Connection::Online) {
+            rect(61,2,5,1,false);
+            rect(60,3,1,1,false);rect(66,3,1,1,false);
+            rect(59,4,1,1,false);rect(67,4,1,1,false);
+        }
+    }
+    void render(const Controller &c,const char *notice=nullptr,int temperature=Temperature::unavailable,
+                Connection link=Connection::Hidden) {
         memset(pages,0,sizeof pages);
         for(auto &page:pages) page[0]=0x40;
         char buf[32];
@@ -118,6 +134,7 @@ struct Frame {
             rect(3,2,2,7,false); rect(7,2,2,7,false);
         } else rect(3,2,7,7,false);
         text(c.state==Playing?"PLAY":c.state==Paused?"PAUSED":"STOPPED",14,2,1,false,false);
+        icon(link);
         const char *title=c.menu!=Home || c.field==Presets?"PRESETS":
             c.field==Pause?(c.state==Playing?"PAUSE":"RESUME"):
             c.edit?(c.field==RPM?"EDIT RPM":"EDIT TIME"):

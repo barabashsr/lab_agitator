@@ -75,6 +75,7 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
 
 // Only the explicitly provisioned WebSocket profile accepts commands.
 bool take(Command &command);
+bool claimed(const char *digits);
 bool submitCode(const char *digits,int64_t now);
 void start();
 void offer(const Sample &sample);

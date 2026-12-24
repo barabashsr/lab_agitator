@@ -8,6 +8,7 @@
 #include "soc/gpio_reg.h"
 #include "soc/soc.h"
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -289,7 +290,7 @@ extern "C" void app_main() {
     int64_t reportAt=last+1000;
     uint32_t runNumber=0;
     lab::Remote remote;
-    PairDial dial;
+    PairCode code;
     State previous=Stopped;
     int64_t nextSample=0;
     int detents=0;
@@ -311,16 +312,21 @@ extern "C" void app_main() {
         bool allowTurn=false;
         const bool blocked=!ready || !online || expired || ended;
         if(uint32_t ticket=setup::requested()) {
-            if(!blocked && !dial.active() && ui.state==Stopped && ui.menu==Home &&
+            if(!blocked && !code.active() && ui.state==Stopped && ui.menu==Home &&
                !ui.edit && !input && !start.down && !push.down && setup::connected(ticket)) {
-                dial.begin(ticket,now);
+                code.begin(ticket,now,esp_random());
+                if(code.until>setup::windowMs) code.until=setup::windowMs;
+                setup::answer(ticket,code.digits);
                 input=true;
             } else setup::answer(ticket,nullptr);
         }
-        if(dial.active() && (blocked || now>=dial.until || start.down ||
-               (dial.ticket && !setup::connected(dial.ticket)) || click==Button::Hold)) {
-            setup::answer(dial.ticket,nullptr);
-            dial.clear();
+        if(code.active() && (blocked || now>=code.until || start.down ||
+               (code.ticket ? !setup::connected(code.ticket) :
+                 strcmp(lab::status(),"online") || lab::claimed(code.digits)) ||
+               click==Button::Hold || click==Button::Click)) {
+            if(code.ticket) setup::answer(code.ticket,nullptr);
+            else lab::submitCode("cancel",now);
+            code.clear();
             start.requireRelease();
             push.requireRelease();
             ui.playOnRelease=false;
@@ -335,13 +341,9 @@ extern "C" void app_main() {
             }
             if(expired) {notice="WATCHDOG"; until=now+1200;}
             expired=false;
-        } else if(dial.active()) {
-            if(click==Button::Click && dial.click()) {
-                if(dial.ticket) setup::answer(dial.ticket,dial.digits);
-                notice=dial.ticket || lab::submitCode(dial.digits,now)?"CODE SENT":"OFFLINE";
-                until=now+1800;
-                dial.clear();
-            } else allowTurn=!push.down;
+        } else if(code.active()) {
+            // The display owns both controls until dismissal. Never start on release.
+            allowTurn=false;
         } else if(button!=Button::None || start.down) {
             push.requireRelease();
             if(button==Button::Click && ui.playOnRelease && !ui.value.speed) {
@@ -349,8 +351,10 @@ extern "C" void app_main() {
             }
             ui.runButton(button);
         } else if(click==Button::Hold && ui.state==Stopped && ui.menu==Home && ui.field==Presets) {
-            if(!strcmp(lab::status(),"online")) dial.begin(0,now);
-            else {notice="OFFLINE";until=now+1500;}
+            if(!strcmp(lab::status(),"online")) code.begin(0,now,esp_random());
+            if(!code.active() || !lab::submitCode(code.digits,now)) {
+                code.clear(); notice="OFFLINE"; until=now+1500;
+            }
         } else if(click==Button::Hold) ui.reset();
         else if(click==Button::Click) ui.press();
         else allowTurn=!push.down;
@@ -366,8 +370,7 @@ extern "C" void app_main() {
             int delta=encoder.update(ab);
             if(!delta) continue;
             detents+=delta;
-            if(allowTurn && dial.active()) dial.turn(delta);
-            else if(allowTurn) ui.turn(delta,now);
+            if(allowTurn) ui.turn(delta,now);
             input=true;
         }
         if(!allowTurn) encoder.sum=0;
@@ -377,7 +380,7 @@ extern "C" void app_main() {
         bool received=lab::take(command);
         bool accepted=false;
         if(received && !blocked) {
-            accepted=remote.apply(ui,command,now,dial.active() || input || low(cfg::start) || low(cfg::push) ||
+            accepted=remote.apply(ui,command,now,code.active() || input || low(cfg::start) || low(cfg::push) ||
                                   push.down || start.down);
             if(accepted) {
                 if(command.action==lab::Operation::Stop || command.action==lab::Operation::Load) {
@@ -433,8 +436,8 @@ extern "C" void app_main() {
             reportAt=now+(ui.state==Playing?1000:2000);
         }
         if(input || now>=redraw) {
-            if(dial.active()) frame.renderDial(dial);
-            else frame.render(ui,now<until?notice:nullptr,temperature.at(now));
+            if(code.active()) frame.renderCode(code,now);
+            else frame.render(ui,now<until?notice:nullptr,temperature.at(now),connection(lab::status()));
             xQueueOverwrite(frames,&frame);
             redraw=now+60;
         }

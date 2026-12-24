@@ -18,7 +18,7 @@
 namespace setup {
 namespace {
 constexpr char tag[]="setup", name[]="Agitator 01";
-// Browser UUIDs are 9c7d1300/1-c1d4-4247-a391-f34b1b263fa2.
+// Browser UUIDs are 9c7d1300/1/2-c1d4-4247-a391-f34b1b263fa2.
 ble_uuid128_t service=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x00,0x13,0x7d,0x9c);
 ble_uuid128_t channel=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x01,0x13,0x7d,0x9c);
 ble_uuid128_t pairing=BLE_UUID128_INIT(0xa2,0x3f,0x26,0x1b,0x4b,0xf3,0x91,0xa3,0x47,0x42,0xd4,0xc1,0x02,0x13,0x7d,0x9c);
@@ -66,7 +66,13 @@ int pairAccess(uint16_t,uint16_t,ble_gatt_access_ctxt *ctx,void*) {
             mbedtls_platform_zeroize(digest,sizeof digest);
         }
     }
-    return os_mbuf_append(ctx->om,proof,sizeof proof)==0?0:BLE_ATT_ERR_INSUFFICIENT_RES;
+    if(os_mbuf_append(ctx->om,proof,sizeof proof)) return BLE_ATT_ERR_INSUFFICIENT_RES;
+    // The browser reads the proof only after its user enters the OLED code.
+    if(proof[0]!=1) {
+        current=0;
+        memset(proof,0,sizeof proof);
+    }
+    return 0;
 }
 void accept() {
     // Web Crypto sends IV | ciphertext | tag. The per-connection challenge

@@ -1,0 +1,25 @@
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+// Ticket zero identifies a code sent to the server by the online board.
+struct PairCode {
+    uint32_t ticket=0;
+    int64_t until=0;
+    char digits[7]={};
+    bool active() const { return until!=0; }
+    void begin(uint32_t source,int64_t now,uint32_t number) {
+        ticket=source;
+        until=now+120000;
+        snprintf(digits,sizeof digits,"%06u",unsigned(number%1000000));
+    }
+    void clear() {*this=PairCode{};}
+};
+
+enum class Connection { Hidden, Offline, Wifi, Online };
+inline Connection connection(const char *state) {
+    if(!strcmp(state,"online")) return Connection::Online;
+    if(!strcmp(state,"clock") || !strcmp(state,"broker")) return Connection::Wifi;
+    return Connection::Offline;
+}

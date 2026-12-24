@@ -32,6 +32,15 @@ namespace {
 constexpr auto tag="labnet";
 constexpr EventBits_t retry=BIT0, ipReady=BIT1, clockReady=BIT2, brokerReady=BIT3;
 QueueHandle_t samples, commands, approvals;
+std::atomic<uint32_t> paired{0};
+uint32_t numeric(const char *digits) {
+    uint32_t n=1;
+    for(int i=0;i<6;++i) {
+        if(digits[i]<'0' || digits[i]>'9') return 0;
+        n=n*10+digits[i]-'0';
+    }
+    return n;
+}
 struct Approval {int64_t created; char digits[6];};
 EventGroupHandle_t events;
 std::atomic<const char *> link{"off"};
@@ -100,6 +109,10 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
               event->data_len==event->total_data_len && event->topic &&
               size_t(event->topic_len)==strlen(c.topics.command) &&
               !memcmp(event->topic,c.topics.command,event->topic_len)) {
+        if(event->data_len==13 && !memcmp(event->data,"paired ",7)) {
+            paired=numeric(event->data+7);
+            return;
+        }
         Command command;
         if(decode(event->data,event->data_len,c.boot,command)) xQueueSend(commands,&command,0);
     }
@@ -316,11 +329,15 @@ bool take(Command &command) {
     return commands && events && (xEventGroupGetBits(events)&brokerReady) &&
            xQueueReceive(commands,&command,0)==pdTRUE;
 }
+bool claimed(const char *digits) {
+    return paired.exchange(0)==numeric(digits);
+}
 bool submitCode(const char *digits,int64_t now) {
+    paired=0;
     if(!approvals || !events || !(xEventGroupGetBits(events)&brokerReady)) return false;
     Approval a{now,{}};
     memcpy(a.digits,digits,6);
-    return xQueueSend(approvals,&a,0)==pdTRUE;
+    return xQueueOverwrite(approvals,&a)==pdTRUE;
 }
 void offer(const Sample &sample) {
     if(samples) xQueueOverwrite(samples,&sample);
