@@ -1,5 +1,6 @@
 #include "display.hpp"
 #include "motion.hpp"
+#include "telemetry.hpp"
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "driver/i2c_master.h"
@@ -239,11 +240,11 @@ void reportTask(void*) {
         ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s temp_c=%s field=%s%s oled=%s nvs=%s presets=%d "
                  "restored=%d autosaves=%" PRIu32 " enc=%d enc_bad=%" PRIu32 " enc_drop=%" PRIu32
                  " push=%d start=%d en=%s step=%d dir=%d "
-                 "ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
+                 "ticks=%" PRIu32 " pulses=%" PRIu32 " mqtt=%s%s%s",
                  r.ms,states[r.state],rpm,time,temperature,fields[r.field],r.edit?"*":"",
                  r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
                  storageOK?"ready":"failed",r.presets,r.restored,r.saves,r.detents,r.invalid,r.dropped,r.push,r.start,
-                 r.enable,r.step,r.dir,r.ticks,r.pulses,r.notice?" ":"",r.notice?r.notice:"");
+                 r.enable,r.step,r.dir,r.ticks,r.pulses,lab::status(),r.notice?" ":"",r.notice?r.notice:"");
     }
 }
 }
@@ -277,6 +278,7 @@ extern "C" void app_main() {
         if(!temperatures || xTaskCreate(temperatureTask,"probe",4096,temperatures,1,nullptr)!=pdPASS)
             ESP_LOGE(TAG,"Temperature task unavailable");
     }
+    lab::start();
     vTaskPrioritySet(nullptr,5);
     Encoder encoder{readEncoder()};
     encoderInit();
@@ -284,6 +286,9 @@ extern "C" void app_main() {
     static Frame frame;
     int64_t last=esp_timer_get_time()/1000, redraw=0, until=0;
     int64_t reportAt=last+1000;
+    uint32_t runNumber=0;
+    State previous=Stopped;
+    int64_t nextSample=0;
     int detents=0;
     uint32_t drops=0;
     DisplayStatus display;
@@ -348,12 +353,21 @@ extern "C" void app_main() {
         }
         if(storageOK && autosave.begin(now,ui.value))
             xQueueOverwrite(saveRequests,&autosave.pending);
-        if(temperatures && (report || now>=redraw)) xQueueReceive(temperatures,&temperature,0);
+        const bool transition=previous!=ui.state;
+        if(transition && previous==Stopped && ui.state==Playing) ++runNumber;
+        previous=ui.state;
+        const bool sample=transition || now>=nextSample;
+        if(temperatures && (report || sample || now>=redraw)) xQueueReceive(temperatures,&temperature,0);
+        int presets=0;
+        if(report || sample) for(bool used:ui.used) presets+=used;
+        if(sample) {
+            lab::offer({now,ui.runtime,ui.elapsed,runNumber,pulses,ui.state,ui.value,
+                        temperature.at(now),presets,ready,storageOK});
+            nextSample=now+1000;
+        }
         if(report) {
             bool setting=ui.edit && ui.field==Time;
             int seconds=setting?ui.draft:ui.value.seconds?ui.left():int(ui.runtime/1000);
-            int presets=0;
-            for(bool used:ui.used) presets+=used;
             Report r{now,ticks,pulses,ready?display.address:0,
                      enableStatus(),gpio_get_level(STEP),gpio_get_level(DIR),
                      detents,encoder.invalid,drops,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
