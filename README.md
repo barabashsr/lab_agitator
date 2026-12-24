@@ -2,7 +2,7 @@
 
 ESP32-C3 SuperMini controller for a rotating steel wire, with a NEMA 17 stepper, STEP/DIR carrier, SSD1309 I²C OLED, rotary encoder and Start/Stop button.
 
-- [Wiring and first power-up](docs/wiring.md)
+- [OLED and encoder wiring](docs/wiring.md#oled-and-encoder-first) · [All connections and motor commissioning](docs/wiring.md#all-connections)
 - [Controls, timer and presets](docs/controls.md)
 - [Build, flash and test](docs/firmware.md)
 - [Interactive simulator](docs/agitator.html) · [OLED preview](docs/oled.png)

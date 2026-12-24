@@ -2,6 +2,36 @@
 
 Use the numbers printed on the **ESP32-C3 SuperMini**. They are GPIO numbers, independent of the order of the headers. Disconnect USB and motor power before rewiring. The [firmware configuration](../main/config.hpp) is the source of truth.
 
+## OLED and encoder first
+
+Leave the driver, motor supply and Start/Stop disconnected for this check. Follow the labels on each module. Pin order varies.
+
+```text
+SuperMini                       I²C OLED
+      GND ───────────────────── GND
+      3V3 ───────────────────── VCC  (3.3 V compatible module only)
+        0 ───────────────────── SDA
+        1 ───────────────────── SCL / SCK
+
+SuperMini                       Encoder
+      GND ───────────────────── GND / common
+      3V3 ───────────────────── + / VCC  (breakout only)
+        6 ───────────────────── CLK / A
+        7 ───────────────────── DT / B
+       10 ───────────────────── SW
+```
+
+On a bare encoder, also connect the second switch terminal to GND. Check the [display voltage and I²C configuration](#display-and-controls) before connecting USB.
+
+1. With the agitator firmware installed, connect USB. The OLED should show **STOPPED**, **0.0 RPM**, **00:00:00** and **CONTINUOUS**. Run [the USB idle check](firmware.md#usb-status) before touching the controls.
+2. Click the encoder once. RPM should invert. Turn **three slow clicks clockwise**, about half a second apart. Expect **+0.3 RPM**. If the number decreases, check A/B. If it changes only every second click, check the detent setting in [config.hpp](../main/config.hpp).
+3. Hold the encoder for just over two seconds and release. Expect **0.0 RPM** with editing closed. Turn one click clockwise to TIME, click once, turn two slow clicks clockwise and click again. Expect **00:00:10**.
+4. To check storage, turn one more click to PRESETS. Click to browse, choose an **EMPTY** slot, click for options and click SAVE. Wait for SAVED. Unplug and reconnect USB. The main screen must start at zero. Load the same slot and check that ten seconds return with the controller stopped.
+
+If the OLED is blank, run `./tools/device.sh monitor`. With `oled=offline` the controller ignores commands. Check power, common ground, SDA/SCL, pull-ups and interface selection with power disconnected. If an address appears, the module acknowledged a frame. Check its controller model, reset circuit and orientation. The `enc` count and `push` flag can help check the encoder independently.
+
+## All connections
+
 | SuperMini | Connection | Notes |
 |---|---|---|
 | 0 | OLED SDA | I²C data |
