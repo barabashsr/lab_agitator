@@ -33,4 +33,14 @@ int main() {
     s.temperature=-550;
     assert(lab::encode(out,sizeof(out),s,"12345678901234567890123456789012",
                        UINT64_MAX,UINT32_MAX,INT64_MAX));
+    char full[768];
+    s.panel={UINT32_MAX,UINT32_MAX,"storage"};
+    for(int i=0;i<cfg::presetCount;++i) {
+        s.panel.slots[i]=s.setting;
+        s.panel.occupied[i]=true;
+    }
+    assert(lab::encode(full,sizeof(full),s,"12345678901234567890123456789012",
+                       UINT64_MAX,UINT32_MAX,INT64_MAX));
+    assert(strstr(full,"\"slots\":[[-999,359999]") && strstr(full,"[-999,359999]]}"));
+    assert(!lab::encode(out,sizeof(out),s,"agitator-01",UINT64_MAX,UINT32_MAX,INT64_MAX));
 }

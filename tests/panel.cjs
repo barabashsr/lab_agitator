@@ -1,0 +1,69 @@
+const mqtt=require('mqtt'),assert=require('node:assert/strict');
+const {chromium}=require("playwright-core");
+const device='agitator-01',base='lab/v1/agitator/'+device+'/';
+const pageAddress='http://127.0.0.1:18440/';
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'agitator-test-'));
+const credentials = {};
+for(const name of ['operator','device']){
+ const key=crypto.randomBytes(32).toString('hex');
+ fs.writeFileSync(path.join(dir,name+'.sha256'),crypto.createHash('sha256').update(key).digest('hex'));
+ credentials[name]=key;
+}
+const credential = n=>credentials[n];
+const service=require('node:child_process').spawn(path.resolve(process.argv[2]),[],{cwd:dir,stdio:'ignore'});
+process.on('exit',()=>{service.kill();fs.rmSync(dir,{recursive:true,force:true})});
+(async()=>{
+const browser=await chromium.launch({headless:true,timeout:12000});
+const page=await browser.newPage({viewport:{width:390,height:844}});
+page.on('pageerror',e=>console.error(e.message));
+let c;try {
+ assert.equal(service.exitCode,null);await page.goto(pageAddress);
+ await page.fill('#key',credential('operator'));
+ await page.click('#unlock button');
+ await page.waitForSelector('#panel',{timeout:5000});
+ assert.equal(await page.locator('#toggle').isDisabled(),true);
+ c=await mqtt.connectAsync('ws://127.0.0.1:18441/',{clientId:device,username:device,password:credential('device'),protocolVersion:4,reconnectPeriod:0,connectTimeout:8000,will:{topic:base+'availability',payload:'offline',qos:1,retain:true}});
+ const sub=await c.subscribeAsync(base+'command');assert.equal(sub[0].qos,0);
+ const s={v:1,device,boot:'feed000000000001',revision:1,ack:0,seq:0,state:'stopped',oled_ok:true,nvs_ok:true,run:0,temp_c:null,interval_elapsed_ms:0,active_ms:0,pulses:0,presets:1,rpm_tenths:-219,duration_s:410,slots:[[2,40],...Array(9).fill(null)]};
+ function sample(){s.ts_ms=Date.now();s.uptime_ms=++s.seq*1000;c.publish(base+'state',JSON.stringify(s))}
+ let messages=0;
+ c.on('message',(topic,p,pk)=>{
+  assert.equal(topic,base+'command'); assert(!pk.retain);assert.equal(pk.qos,0);
+  const [boot,seq,revision,time,action,rpm,seconds,slot]=p.toString().split(' ');
+  assert.equal(boot,s.boot);assert.equal(Number(revision),s.revision); messages++;
+  if(action==='start'){s.rpm_tenths=+rpm;s.duration_s=+seconds;s.state='playing'}
+  else if(action==='pause')s.state='paused';
+  else if(action==='resume')s.state='playing';
+  else if(action==='stop')s.state='stopped';
+  else if(action==='save'){assert.equal(slot,'10');s.slots[9]=[s.rpm_tenths,s.duration_s]}
+  else if(action==='load'){[s.rpm_tenths,s.duration_s]=s.slots[+slot-1]}
+  else if(action==='set'){s.rpm_tenths=+rpm;s.duration_s=+seconds}
+  else throw Error(action);
+  s.ack=+seq;s.result='ok';s.revision++;sample()
+ });
+ sample();const interval=setInterval(sample,1000);interval.unref();
+ await page.waitForFunction(()=>!document.querySelector('#toggle').disabled,null,{timeout:6000});
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ async function click(id,confirm){
+  const previous=messages;await page.click('#'+id);if(confirm)await page.click('#confirm');
+  for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Confirmed'),null,{timeout:6500})
+ }
+ {
+  await page.fill('#rpm','0.3');await page.fill('#time','00:00:10');
+  await click('toggle',true);assert.equal(s.rpm_tenths,3);
+  await click('toggle',false);assert.equal(s.state,'paused');
+  await click('toggle',true);assert.equal(s.state,'playing');
+  await click('stop',false); assert.equal(s.state,'stopped');
+  await page.selectOption('#slots','10');await click('save',true);
+  await page.selectOption('#slots','1');await click('load',true);
+  await page.fill('#rpm','0.5');await click('set',true);assert.equal(s.rpm_tenths,5);
+  assert.equal(messages,7);
+ }
+ clearInterval(interval);await c.endAsync();
+ await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:6500});
+ console.log('Verified login, MQTT, mobile layout, offline lock and simulated commands:',messages);
+}finally{if(c?.connected)c.end(true);await browser.close()}
+})().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});
