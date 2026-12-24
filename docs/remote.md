@@ -22,9 +22,23 @@ The controller tries the last verified Wi-Fi network immediately. When a saved n
 
 ## Control over Bluetooth
 
-On a paired phone, choose **Bluetooth** and select **Agitator 01**. From the Wi-Fi setup dialog, choose **Управлять без Wi-Fi** to reuse its connection. Confirm the label **Bluetooth** and a current time beside the operating state. All seven operations are available. The OLED Wi-Fi symbol can still show × while Bluetooth works.
+On a paired phone, tap **Подключить** under **Bluetooth** and select **Agitator 01**. From the Wi-Fi setup dialog, choose **Управлять без Wi-Fi** to reuse its connection. Wait for the green dot and **Управление** under **Bluetooth**. All seven operations are available. The OLED Wi-Fi symbol can still show × while Bluetooth works.
 
-The browser needs the server to authorize a new Bluetooth link. Once authorized, readings and commands go directly over the encrypted local connection. The tab can continue working without internet until Bluetooth disconnects. A page refresh, lost Bluetooth link or board restart requires another connection. **Отключить Bluetooth** switches back to server readings. Commands never automatically retry over the other channel. A dropped connection does not stop motion.
+The phone needs internet access to authorize each new Bluetooth link. Mobile data works even if the agitator has no Wi-Fi. Once authorized, readings and commands go directly over the encrypted local connection. The open tab can continue working without internet until Bluetooth disconnects. A page refresh, lost Bluetooth link or board restart requires another connection. **Отключить** under **Bluetooth** switches back to server readings. Commands never automatically retry over the other channel. A dropped connection does not stop motion.
+
+### Connection indicators
+
+The two icons describe this browser's connection to the agitator. Other browsers can control the same board through the server while one phone uses Bluetooth.
+
+| Indicator | What it means |
+|---|---|
+| **Wi-Fi · Управление** | This browser sends commands through the server. The phone can be using mobile data. |
+| **Bluetooth · Управление** | Commands go straight to the nearby controller. Wi-Fi can reconnect without changing this route. |
+| **Bluetooth · Настройка** | Bluetooth is open for scanning or setup. Tap **Управлять без Wi-Fi** to switch control to Bluetooth. |
+| **Wi-Fi · В сети** | The server link is also live while this browser uses Bluetooth. |
+| **Wi-Fi · Без сервера** / **Нет Wi-Fi** | The board reports Wi-Fi with no confirmed server link, or no usable Wi-Fi connection, respectively. These readings require firmware with [BLE network status](mqtt-control.md#bluetooth-network-status). |
+| **Нет данных** / **Нет связи** | The state is unknown, or the indicated route lacks fresh readings. A server outage alone cannot establish that the board lost Wi-Fi. |
+| **Только данные** | Readings are arriving but the controller has locked commands. Check the OLED. |
 
 ## Choose a Wi-Fi network
 
@@ -53,7 +67,7 @@ The [OLED indicator](controls.md#connection-indicator) shows × when Wi-Fi is do
 
 Use **Доступ** to see paired devices and when they joined. **Отключить** revokes another browser. **Выйти** revokes this one. Both leave motion unchanged. A lost phone can be removed from another paired browser. Every paired browser has the same rights. A secure, HttpOnly, SameSite=Strict cookie scoped to `/agitator/` lasts 180 days in that browser profile. Clearing cookies, using a new browser or leaving private browsing requires a fresh pairing. There is no admin password or operator key to type.
 
-An existing Bluetooth connection checks access every 20 seconds when the server is reachable. If that phone is offline, revocation cannot reach it until connectivity returns or the link closes. To terminate a local connection immediately, stop the device, remove motor power and reset the board.
+An existing Bluetooth connection checks access every 20 seconds when the server is reachable. With older firmware the browser checks every three seconds to read the server's connection status too. If the phone is offline, revocation cannot reach it until connectivity returns or the link closes. To terminate a local connection immediately, stop the device, remove motor power and reset the board.
 
 ## Operation
 

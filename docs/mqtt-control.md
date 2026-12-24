@@ -57,6 +57,19 @@ The [v1 base fields](mqtt.md#wire-contract) are shared with the telemetry profil
 | `ack`, `result` | Last processed MQTT command sequence and outcome. Values include `none`, `ok`, `stale`, `panel`, `invalid` and `storage`. BLE has an independent acknowledgement. |
 | `reveal`, `slots` | Automatic online code support and ten P1–P10 entries. Each entry is null or a pair of signed speed in tenths of RPM and duration in seconds. |
 
+## Bluetooth network status
+
+The [encrypted BLE snapshot](../main/direct.hpp) ends in `…, slots, drive_tenths, network]`. The optional final string uses the same [connection state](../main/pair_code.hpp) as the OLED. The MQTT JSON format is unchanged.
+
+| Value | Board status |
+|---|---|
+| `online` | On the WSS profile the board has a recent return receipt. |
+| `wifi` | The station has an IP address and is waiting for time sync, the broker or a fresh receipt. |
+| `offline` | No usable Wi-Fi path, including during setup or reconnection. |
+| `unknown` | The firmware cannot report network state. |
+
+Older panels ignore the trailing value. With older firmware the panel uses the paired session's `online` flag while on BLE. A missing or negative server result leaves the Wi-Fi status unknown. The panel only marks a control route active after a fresh reading with a working OLED and a valid control revision. See [connection indicators](remote.md#connection-indicators).
+
 ## Heartbeat and freshness
 
 1. The service validates the state, boot ID and increasing sequence. Both the receipt age and the absolute difference from device UTC must be under four seconds. Stale data locks controls. A healthy link with `oled_ok=false` shows **Нет экрана** and keeps motion locked.
