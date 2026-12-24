@@ -9,6 +9,7 @@
 - Firmware `b0380ed` started STOPPED at zero RPM and zero time. OLED transfers passed at 0x3C. NVS opened with zero presets. The DS18B20 is absent as expected (`temp_c=NA`). The idle test saw 80000 timer callbacks over four seconds, low STEP and zero pulses.
 - The encoder button selected RPM editing. Clockwise turned positive. With the original four-transition decoder, six physical clicks changed +0.3 to +0.6 RPM. The SuperMini setting was changed to two transitions per click. The calibrated build was flashed to the application partition. The bootloader, application and partition table all matched on readback. The idle test passed again.
 - On the calibrated build, slow clockwise and counterclockwise turns registered 0.1 RPM steps in both directions. A press at 85893 ms cleared −0.5 RPM and exited the editor at 87893 ms, exactly two seconds later. The rapid-turn speed increment also engaged.
+- With motor power off, Start/Stop on GPIO10 was detected. Repeated starts at 0 RPM showed SET RPM and produced no pulses. At +0.5 RPM and 00:10:30, PLAY counted down. The pulse counter advanced by 240 commands over nine steady seconds (26.67 Hz). A manual stop at 26.624 seconds restored 00:10:30, STEP low, 709 total commands. These are firmware counts. Electrical timing and shaft motion remain unmeasured.
 - Opening the old USB monitor reset the board. The corrected monitor preserved +0.6 RPM, edit mode and running uptime across two reconnects. Keep VMOT off during setup.
 
 ## Wiring
@@ -27,5 +28,5 @@ The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0
 
 1. Use `./tools/device.sh monitor` for the [OLED and encoder test](wiring.md#oled-and-encoder-first). Check preset save/load after a power cycle.
 2. When a temperature probe is available, check the reading and its response to gentle warming. The probe is optional.
-3. With the Start/Stop button fitted and VMOT still off, check timed runs, live edits, pause, stop from a submenu and timeout. Verify no restart after power cycling.
+3. With VMOT still off, check live edits, pause, stop from a submenu and automatic timeout. Verify no restart after power cycling.
 4. The user confirmed the A4988. Set MS1, MS2 and MS3 high for 1/16 microstepping. Confirm step angle, winding pairs, current limit, logic levels, EN grounded and mechanical guarding. The defaults assume 1.8° and the pictured 2.42-inch SSD1309. Follow the [unloaded tests](wiring.md#driver-and-motor) with the wire removed.
