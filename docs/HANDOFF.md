@@ -2,31 +2,47 @@
 
 ## Current state
 
-**Firmware `8c8d57b` flashed and verified over USB with motor power off.** The SuperMini last on `/dev/cu.usbmodem101` identified as an ESP32-C3 QFN32 revision 0.4 with 4 MB XMC flash and a 40 MHz crystal. The USB serial number matched the hardware address. The first flash required [manual USB download mode](firmware.md#recovery-if-the-native-usb-port-opens-but-stays-silent). All three region digests matched, and a watchdog reset booted the app from flash.
+**Current controller** — Seeed XIAO ESP32-C6FH4 revision 0.2 with 4 MB flash. The operator fitted a 2.4 GHz U.FL antenna. Use [the C6 build](firmware.md#xiao-esp32-c6) in `build-c6/` with `AGITATOR_EXTERNAL_ANTENNA=ON`. The [XIAO harness](wiring.md#seeed-xiao-esp32-c6) changed after the first bare-board test. Use the pin configuration in `f5a22d7` or later. Check the latest verification below before attaching the driver.
+
+**Keep the C3 off while using the XIAO.** Both have the same Agitator 01 identity. Running them together can displace an active MQTT session. The three browser entries survived the server upgrade. Wi-Fi setup on the XIAO used an already paired phone. The C3's four stored presets and last speed and duration remain on the C3.
 
 **Remote control** — [Panel](https://frigate.polzaoil.ru:5443/agitator/) · [BLE pairing, access and deployment](remote.md). The server runs the independent `lab-agitator` container on vidsrv. Its MQTT broker and HTTP service are loopback-only behind the existing HTTPS proxy. The controller uses the USB-installed WSS profile. This profile permits full remote operation with no local arming. Network loss leaves runs active. The larger lab project is on hold pending a decision on Polza SCADA.
 
-**Panel update** — `lab-agitator:dff228b7de1a` is live on vidsrv. Refresh to get [automatic speed and duration updates, fine adjustment and one-tap run controls](remote.md#operation). [Android installation](remote.md#install-on-android) now uses the Мешалка identity at `/agitator/`. The installed Frigate app may still suppress the install prompt on Android. Physical phone installation remains unverified.
+**Panel update** — `lab-agitator:fbefc9ca09a8` is live on vidsrv. It sends [return heartbeats](mqtt-control.md#heartbeat-and-freshness) and shows Wi-Fi diagnostics on paired browsers. Refresh to get [automatic speed and duration updates, fine adjustment and one-tap run controls](remote.md#operation). [Android installation](remote.md#install-on-android) now uses the Мешалка identity at `/agitator/`. The installed Frigate app may still suppress the install prompt on Android. Physical phone installation remains unverified.
 
 **Access** — Refresh the Russian panel. Enter the three OLED digits in a new browser. For [Bluetooth setup](remote.md#pair-an-android-phone) select Agitator 01 at any time. On a paired phone use **Bluetooth** for direct control, or **Настройка Wi-Fi** for network scanning and setup. For [online pairing](remote.md#pair-online) leave the stopped controller on the main screen. Tap **Через интернет** on a new browser to request the code automatically. A two-second hold on PRESETS remains available for manual recovery. Each paired browser has full control and can revoke others. No admin account is needed.
 
-**Power check** — USB logs confirmed repeated [brownout resets](https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32c3/api-guides/fatal-errors.html#brownout) at startup with the radios active. The operator also reported several restarts on external power followed by stable operation after Wi-Fi connected. No reset log is available for that supply. Check the [3.3 V rail and local decoupling](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html#power-supply) during startup before relying on powered motion. The network task starts Bluetooth immediately after requesting Wi-Fi association. Staggering those operations is an untested option. Brownout protection remains enabled.
+## Latest XIAO verification
 
-The user reported that the motor worked on `c6ba4a5`. The presets and encoder updates were tested over USB with VMOT off.
+- The first USB-only install verified the bootloader, application, partition table and remote profile. The boot log confirmed the external RF path. The bare board passed the idle check. The operator confirmed **Сервер** and a saved Wi-Fi network. **Нет экрана** is expected until the OLED is fitted. The controller locks motion in this state.
+- During the first test USB reported `sent=740 confirmed=740`, one MQTT connection, no Wi-Fi drops, no publish errors and zero STEP pulses. The broker received sequence 767 before the intentional update. This was a short test on the bench, with no motor or OLED connected.
+- The application update for the final pin map and background Wi-Fi scan reached 100% transfer. The port disappeared before verification. With VMOT off, match the XIAO by USB identity and check all three flash regions against the C6 build before commissioning.
+- Both target builds passed image checks. The three pin profiles passed host checks. The C++ sanitizer tests, nine Python tests, simulator, local mTLS broker, Go tests, race detector, vet and Chromium tests passed. Browser tests used a simulated MQTT device and direct BLE. No motion command was sent to the bare XIAO. Both documented MQTT samples matched their firmware encoders.
 
-## Latest panel verification
+## Dropout investigation
+
+- On the C3 at 15:58:25 UTC, bytes arriving at the broker stopped increasing. The browser marked readings stale four seconds later. USB still reported `mqtt=online` at 15:58:33. The client logged a missing PING response at 15:58:35, then DNS and TLS failures. Telemetry returned at 15:59:31. Uptime continued through the gap. The old OLED showed the last known MQTT connection, even when readings were no longer reaching the server. These observations explain the status mismatch. They do not isolate the network fault.
+- The [deployed WSS profile](mqtt-control.md) now returns a receipt for each fresh reading. Two OLED arcs require confirmation within four seconds of the sample. Twelve seconds without a fresh receipt trigger a reconnect attempt. The [diagnostic checklist](mqtt-control.md#investigate-a-dropout) covers signal, disconnect reasons, resets and sequence gaps. The original C3 still has the older behavior until reflashed.
+- A separate 5417 ms gap on the first XIAO image coincided with a Wi-Fi scan at 16:09:16 UTC. The broker saw sequences 34 and 35 on the same connection and boot, at −54 dBm with no reported Wi-Fi drops or publish errors. A synchronous scan blocked the publishing task. Commit `4de0181` starts scans asynchronously and bounds the wait to ten seconds. Changing networks still interrupts the connection.
+- USB logs confirmed [brownout resets](https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32c3/api-guides/fatal-errors.html#brownout) on C3 startup. The operator also reported restarts on external power. No reset log is available for that supply. A failing regulator has not been established. Check the [3.3 V rail and local decoupling](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html#power-supply) under radio load. The new firmware staggers saved Wi-Fi association and Bluetooth startup. Brownout protection remains enabled.
+
+## Original SuperMini
+
+The last C3 image was `8c8d57b`. This board identified as an ESP32-C3 QFN32 revision 0.4 with 4 MB XMC flash and a 40 MHz crystal. It initially required [manual USB download mode](firmware.md#recovery-if-the-native-usb-port-opens-but-stays-silent). The operator reported working motion on `c6ba4a5` and successful internet pairing by a second person on the later firmware.
+
+## C3 panel verification on `8c8d57b`
 
 - The application was written at 0x10000. Bootloader, application and partition table digests matched. A USB snapshot showed STOPPED, OLED 0x3C, four presets, +43.0 RPM, 00:21:50 and zero pulses. Two idle checks were interrupted by resets. The controller reconnected over Wi-Fi using its saved network on external power. The operator reported testing start and stop before the new panel deployment.
 - Firmware host checks and eight Python tests passed. Go tests, race detector and vet passed. The browser test simulated automatic display, browser pairing, single-guess handling, timed gestures, fine step motion, rapid taps with delayed acknowledgement, invalid input and cancellation on stop or disconnect. The panel exercised all seven control actions on a loopback MQTT device and simulated direct Bluetooth. No hardware run command came from these tests.
 - The server retained two paired browsers on redeployment. Frigate stayed healthy. All deployed panel assets matched the build, anonymous state returned HTTP 401 and the board reported support for requested codes over MQTT. The new panel sends settings automatically after a gesture or completed field change. A duration change resets interval progress. Verify the OLED and settings during a supervised check with VMOT off.
 
-## Previous panel verification
+## Earlier C3 panel verification
 
 - USB last reported PLAY at −21.9 RPM with 5:24 left before disconnection. After the power change the operator confirmed a stop. The panel was deployed after that confirmation. No test command was sent to the physical agitator and no new firmware was flashed.
 - MQTT telemetry returned after the panel restart. The server retained one paired browser entry. Frigate and Nginx kept their container IDs and Frigate stayed healthy. Live assets matched the build, anonymous state returned HTTP 401 and Chromium found no installation errors in a clean profile. Its worker was scoped to `/agitator/` and showed the connection warning on offline navigation.
 - Go tests and vet passed. Chromium exercised all seven commands over a local MQTT broker with a simulated device and a simulated Bluetooth link without internet after authorization. Touch and mouse gestures adjusted duration without sending a command. The speed and timer controls were inspected at 320 and 390 CSS pixels.
 
-## USB bench results
+## C3 USB bench results
 
 - Firmware `b0380ed` started STOPPED at zero RPM and zero time. OLED transfers passed at 0x3C. NVS opened with zero presets. The DS18B20 is absent as expected (`temp_c=NA`). The idle test saw 80000 timer callbacks over four seconds, low STEP and zero pulses.
 - The encoder button selected RPM editing. Clockwise turned positive. With the original four-transition decoder, six physical clicks changed +0.3 to +0.6 RPM. The SuperMini setting was changed to two transitions per click. The calibrated build was flashed to the application partition. The bootloader, application and partition table all matched on readback. The idle test passed again.
@@ -58,7 +74,9 @@ The user reported that the motor worked on `c6ba4a5`. The presets and encoder up
 
 ## Wiring
 
-The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0/1, A4988 STEP/DIR on 3/4, encoder CLK/DT/SW on 5/6/7, Start/Stop on 10 and an optional three-wire DS18B20 on 20 (RX). **Check that SW has moved off GPIO10.** Disconnect EN from GPIO2 and remove its pull-up. Wire A4988 EN to logic GND. The motor can hold current at rest. Keep VMOT disconnected during USB setup. Guard the wire and have a local power cutoff before enabling motor power.
+**XIAO** — Use printed D numbers. DIR D10, STEP D9, OLED SDA D8 and SCL D7, encoder CLK D0, DT D1 and SW D2, Start/Stop D5 and optional DS18B20 DQ D3. Leave D4 and D6 unused. Follow the [transfer instructions](wiring.md#seeed-xiao-esp32-c6) with USB, external power and VMOT disconnected.
+
+**C3** — The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0/1, A4988 STEP/DIR on 3/4, encoder CLK/DT/SW on 5/6/7, Start/Stop on 10 and an optional three-wire DS18B20 on 20 (RX). **Check that SW has moved off GPIO10.** Disconnect EN from GPIO2 and remove its pull-up. Wire A4988 EN to logic GND. The motor can hold current at rest. Keep VMOT disconnected during USB setup. Guard the wire and have a local power cutoff before enabling motor power.
 
 ## Implementation and checks
 
@@ -73,7 +91,7 @@ The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0
 
 ## Continue here
 
-Keep VMOT off. Check the USB supply and 3.3 V rail first. Once stable, repeat a cold start and compare a short [supervised test](remote.md#operation) to the OLED. Check actual STEP timing under radio load before relying on powered motion. The future [private MQTT profile](mqtt.md) remains available separately.
+Keep the C3 off. Disconnect all supplies before rewiring. With VMOT off, check the XIAO on USB with the OLED first. Confirm a stable display, STOPPED and zero STEP pulses. Then check the controls. Verify automatic Wi-Fi reconnect after a cold start and compare a short [supervised test](remote.md#operation) to the OLED. Check actual STEP timing under radio load before relying on powered motion. The future [private MQTT profile](mqtt.md) remains available separately.
 
 1. The user deferred further encoder testing. If missed turns recur, start USB monitoring before the [12-click check in each direction](wiring.md#checking-for-skipped-clicks) and record the initial, turnaround and final counts.
 2. When a temperature probe is available, check the reading and its response to gentle warming. The probe is optional.
