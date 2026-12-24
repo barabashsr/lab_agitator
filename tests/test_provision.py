@@ -23,13 +23,13 @@ class ProvisionTest(unittest.TestCase):
         self.folder = Path(tmp.name)
         self.image = self.folder / "network.bin"
 
-    def simulate(self, layout, image, failure=None):
+    def simulate(self, layout, image, failure=None, chip="esp32c3"):
         calls = self.calls = []
         table = self.table.from_csv(layout).to_binary()
 
         def usb(command, check):
             self.assertTrue(check)
-            self.assertEqual(command[1:7], ["-m", "esptool", "--chip", "esp32c3", "--port", "mock"])
+            self.assertEqual(command[1:7], ["-m", "esptool", "--chip", chip, "--port", "mock"])
             operation, *args = command[11:]
             calls.append((operation, *args))
             if operation == "read_flash":
@@ -41,7 +41,12 @@ class ProvisionTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, command)
 
         with patch("subprocess.run", side_effect=usb), patch.object(sys, "path", sys.path.copy()):
-            self.install(self.folder, "mock", image)
+            self.install(self.folder, "mock", image, chip)
+
+    def test_xiao(self):
+        self.simulate(self.layout, self.image, chip="esp32c6")
+        self.assertEqual(self.calls[1][0], "write_flash")
+        self.assertEqual(self.calls[2][0], "verify_flash")
 
     def test_write_and_verify_only_labnet(self):
         self.simulate(self.layout, self.image)

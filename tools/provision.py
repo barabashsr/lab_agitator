@@ -62,12 +62,14 @@ def prepare(folder, device, host, port, ntp, ssid, password, ca, cert, key):
     return image
 
 
-def install(folder, port, image):
+def install(folder, port, image, chip="esp32c3"):
+    if chip not in ("esp32c3", "esp32c6"):
+        raise ValueError("Unsupported chip")
     # Read the actual table before writing. An older build has no labnet partition.
     sys.path.insert(0, str(Path(os.environ["IDF_PATH"]) / "components/partition_table"))
     import gen_esp32part as parts
     def tool(before, after, *args):
-        subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32c3", "--port", port,
+        subprocess.run([sys.executable, "-m", "esptool", "--chip", chip, "--port", port,
                         "--before", before, "--after", after, *args], check=True)
 
     table = folder / "table.bin"
@@ -90,6 +92,7 @@ def install(folder, port, image):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chip", choices=("esp32c3", "esp32c6"), default="esp32c3")
     parser.add_argument("--device", default="agitator-01")
     parser.add_argument("--broker", help="DNS name matching the server certificate")
     parser.add_argument("--mqtt-port", type=int, default=8883)
@@ -112,7 +115,7 @@ def main():
                             input("Wi-Fi SSID: "), getpass("Wi-Fi passphrase: "),
                             args.ca, args.cert, args.key)
         if args.port:
-            install(folder, args.port, image)
+            install(folder, args.port, image, args.chip)
         else:
             print("Validated the configuration and generated a temporary image. No device accessed.")
 

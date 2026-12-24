@@ -63,6 +63,7 @@ def build(folder, key, operator):
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chip", choices=("esp32c3", "esp32c6"), default="esp32c3")
     parser.add_argument("--keys", type=Path, default=Path.home()/".config/lab/agitator-01")
     parser.add_argument("--port", help="Omit to prepare server credentials only. Disconnect VMOT before flashing.")
     opts = parser.parse_args()
@@ -70,6 +71,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         image = build(Path(work), key, (opts.keys / "operator.txt").read_text().strip())
         if opts.port:
-            install(Path(work), opts.port, image)
+            install(Path(work), opts.port, image, opts.chip)
         else:
             print("Remote profile validated. No device accessed. Keys in", opts.keys)

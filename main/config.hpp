@@ -1,6 +1,25 @@
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#if defined(CONFIG_IDF_TARGET_ESP32C6) != defined(AGITATOR_XIAO_C6)
+#error "ESP32-C6 builds require the XIAO pin profile"
+#endif
+#endif
 namespace cfg {
-#ifdef AGITATOR_DEVKIT
+#if defined(AGITATOR_XIAO_C6)
+// Seeed XIAO ESP32-C6. These are GPIO numbers, not printed D numbers.
+constexpr int sda=22, scl=23;              // D4, D5
+constexpr int enable=-1, step=0, dir=1;    // D0, D1
+constexpr int start=2, oneWire=21;         // D2, D3
+constexpr int encA=19, encB=20, push=18;   // D8, D9, D10
+constexpr int edgesPerClick=2;
+constexpr int rfPower=3, rfSelect=14;
+#ifdef AGITATOR_EXTERNAL_ANTENNA
+constexpr bool externalAntenna=true;
+#else
+constexpr bool externalAntenna=false;
+#endif
+#elif defined(AGITATOR_DEVKIT)
 // Preserve the separate DevKitM-1 harness.
 constexpr int sda=0, scl=1, step=3, dir=4, enable=5;
 constexpr int encA=6, encB=7, push=10, start=18;

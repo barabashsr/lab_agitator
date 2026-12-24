@@ -254,6 +254,17 @@ void reportTask(void*) {
 
 extern "C" void app_main() {
     motorInit();
+#ifdef AGITATOR_XIAO_C6
+    // Seeed's RF switch needs active-low power before selecting the antenna.
+    ESP_ERROR_CHECK(gpio_reset_pin(pin(cfg::rfPower)));
+    ESP_ERROR_CHECK(gpio_set_level(pin(cfg::rfPower),0));
+    ESP_ERROR_CHECK(gpio_set_direction(pin(cfg::rfPower),GPIO_MODE_OUTPUT));
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ESP_ERROR_CHECK(gpio_reset_pin(pin(cfg::rfSelect)));
+    ESP_ERROR_CHECK(gpio_set_level(pin(cfg::rfSelect),cfg::externalAntenna));
+    ESP_ERROR_CHECK(gpio_set_direction(pin(cfg::rfSelect),GPIO_MODE_OUTPUT));
+    ESP_LOGI(TAG,"XIAO ESP32-C6 antenna=%s",cfg::externalAntenna?"external":"onboard");
+#endif
     gpio_config_t inputs={};
     for(int p:{cfg::encA,cfg::encB,cfg::push,cfg::start}) inputs.pin_bit_mask|=1ULL<<p;
     inputs.mode=GPIO_MODE_INPUT;

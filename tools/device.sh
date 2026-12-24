@@ -21,7 +21,18 @@ fi
 if [[ "$mode" == monitor || "$mode" == idle ]]; then
     exec "$python_bin" tools/status.py "$mode" "$port"
 fi
-tool=("$python_bin" -m esptool --chip esp32c3 --port "$port")
+build_dir=${AGITATOR_BUILD_DIR:-build}
+chip=${AGITATOR_CHIP:-esp32c3}
+case "$chip" in esp32c3|esp32c6) ;; *) echo "Unsupported chip: $chip" >&2; exit 2;; esac
+if [[ "$mode" == flash ]]; then
+    "$python_bin" - "$build_dir/project_description.json" "$chip" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f:
+    if json.load(f)['target']!=sys.argv[2]:
+        sys.exit("Build target does not match AGITATOR_CHIP. No board accessed.")
+PY
+fi
+tool=("$python_bin" -m esptool --chip "$chip" --port "$port")
 echo "Checking $port. Keep motor power disconnected."
 info=$("${tool[@]}" flash_id) || { echo "$info" >&2; exit 1; }
 echo "$info"
@@ -29,7 +40,7 @@ if ! grep -Eq 'Detected flash size: (4|8|16|32)MB' <<<"$info"; then
     echo "Expected at least 4 MB of flash. No write attempted." >&2; exit 1
 fi
 [[ "$mode" == flash ]] || exit 0
-cd build
+cd "$build_dir"
 for file in flash_args lab_agitator.bin partition_table/partition-table.bin bootloader/bootloader.bin; do
     [[ -s "$file" ]] || { echo "Missing $file. Build first." >&2; exit 1; }
 done

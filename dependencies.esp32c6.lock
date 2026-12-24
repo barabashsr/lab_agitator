@@ -1,0 +1,32 @@
+dependencies:
+  espressif/ds18b20:
+    component_hash: 05745ed2a307aa3a1f67698a02713bec8da19537912bf7c58578694ff05ab3b8
+    dependencies:
+    - name: espressif/onewire_bus
+      registry_url: https://components.espressif.com
+      require: private
+      version: ^1.1.0
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.3.1~1
+  espressif/onewire_bus:
+    component_hash: dcce4fb1c2fc43c3d02de1cc9abdf062127468a785578723696de3817c526f99
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.1.2
+  idf:
+    source:
+      type: idf
+    version: 5.4.0
+direct_dependencies:
+- espressif/ds18b20
+- espressif/onewire_bus
+manifest_hash: 4488f1184543f99a12e859c92340bbbec0bf1ca0bf63fd9cf2bc2949bc4a735a
+target: esp32c6
+version: 2.0.0
