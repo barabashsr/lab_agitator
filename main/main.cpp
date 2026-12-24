@@ -2,6 +2,7 @@
 #include "motion.hpp"
 #include "telemetry.hpp"
 #include "pairing.hpp"
+#include "direct.hpp"
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "driver/i2c_master.h"
@@ -289,7 +290,7 @@ extern "C" void app_main() {
     int64_t last=esp_timer_get_time()/1000, redraw=0, until=0;
     int64_t reportAt=last+1000;
     uint32_t runNumber=0;
-    lab::Remote remote;
+    lab::Remote remote,nearby;
     PairCode code;
     State previous=Stopped;
     int64_t nextSample=0;
@@ -376,11 +377,17 @@ extern "C" void app_main() {
         report=report || input;
         if(input || blocked) remote.changed();
         lab::Command command;
-        bool received=lab::take(command);
+        // Each transport acknowledges its own sequence. A common revision
+        // invalidates stale commands across physical, BLE and MQTT controls.
+        bool localLink=direct::take(command);
+        bool received=localLink || lab::take(command);
+        lab::Remote &source=localLink?nearby:remote;
+        source.revision=remote.revision;
         bool accepted=false;
         if(received && !blocked) {
-            accepted=remote.apply(ui,command,now,code.active() || input || low(cfg::start) || low(cfg::push) ||
+            accepted=source.apply(ui,command,now,code.active() || input || low(cfg::start) || low(cfg::push) ||
                                   push.down || start.down);
+            remote.revision=source.revision;
             if(accepted) {
                 if(command.action==lab::Operation::Stop || command.action==lab::Operation::Load) {
                     start.requireRelease();
@@ -394,7 +401,7 @@ extern "C" void app_main() {
         drive(ui.target(),now);
         if(ui.pendingSave>=0) {
             bool saved=saveSlot();
-            if(accepted && !saved) remote.result="storage";
+            if(accepted && !saved) source.result="storage";
             notice=saved?"SAVED":"SAVE ERROR"; until=now+1200;
         }
         bool ok;
@@ -421,6 +428,9 @@ extern "C" void app_main() {
                 snapshot.panel.occupied[i]=ui.used[i];
             }
             lab::offer(snapshot);
+            snapshot.panel.ack=nearby.ack;
+            snapshot.panel.result=nearby.result;
+            direct::offer(snapshot);
             nextSample=now+1000;
         }
         if(report) {

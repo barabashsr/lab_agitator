@@ -1,5 +1,6 @@
 #include "telemetry.hpp"
 #include "pairing.hpp"
+#include "direct.hpp"
 #include "esp_check.h"
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
@@ -361,6 +362,7 @@ void start() {
     static Config config{};
     link="fault";
     if(!load(config)) return;
+    if(config.bluetooth && !direct::init()) return;
     if(config.web && (!(commands=xQueueCreate(2,sizeof(Command))) ||
                       !(approvals=xQueueCreate(1,sizeof(Approval))))) return;
     samples=xQueueCreate(1,sizeof(Sample));
