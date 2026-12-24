@@ -6,10 +6,12 @@
 
 ## Front panel
 
+**STOPPED and PAUSED allow holding current.** With A4988 EN grounded, the motor can stay hot and resist rotation whenever motor power is present. Use the motor supply cutoff to remove power.
+
 - Turn to cycle through RPM, TIME, PRESETS and, during a run, PAUSE or RESUME. A short vertical line selects a row. Other selections appear at the top right.
 - Click to edit the selected value. An inverted row indicates editing. Turn to change it and click again to finish. Hold the encoder for two seconds while selecting or editing a value to zero that value. Other menu entries ignore holds.
-- Press Start/Stop to start at a nonzero speed from the main screen. During a run, including pause and preset browsing, it stops, disables the driver and restores the configured interval. Starting in the time editor accepts the displayed value. Exit preset browsing before starting.
-- Select PAUSE and click to freeze the countdown and disable the driver. Select RESUME and click to continue. With zero RPM, first choose a nonzero speed. Pause releases holding torque.
+- Press Start/Stop to start at a nonzero speed from the main screen. During a run, including pause and preset browsing, it stops STEP pulses and restores the configured interval. Starting in the time editor accepts the displayed value. Exit preset browsing before starting.
+- Select PAUSE and click to freeze the countdown and stop STEP pulses. Select RESUME and click to continue. With zero RPM, first choose a nonzero speed.
 - Power-up always starts stopped at zero speed and time. No preset loads automatically.
 
 ## Speed and timer

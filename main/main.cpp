@@ -27,13 +27,22 @@ volatile uint32_t ticks=0, pulses=0;
 volatile int heartbeat=0;
 volatile bool expired=false;
 
+inline __attribute__((always_inline)) void setEnabled(bool enabled) {
+    if constexpr(cfg::switchedEnable) gpio_set_level(EN,enabled!=cfg::enableLow);
+}
+
+const char *enableStatus() {
+    if constexpr(cfg::switchedEnable) return gpio_get_level(EN)?"1":"0";
+    return "fixed"; // Harness configuration, no GPIO readback
+}
+
 bool IRAM_ATTR onTick(gptimer_handle_t,const gptimer_alarm_event_data_t*,void*) {
     ticks=ticks+1;
     const int remaining=heartbeat;
     if(remaining) heartbeat=remaining-1;
     if(remaining==1) {
         rate=0;
-        gpio_set_level(EN,cfg::enableLow);
+        setEnabled(false);
         expired=true;
     }
     const bool high=pulse.tick(rate);
@@ -43,11 +52,12 @@ bool IRAM_ATTR onTick(gptimer_handle_t,const gptimer_alarm_event_data_t*,void*) 
 }
 
 void motorInit() {
-    gpio_set_level(EN,cfg::enableLow);
+    setEnabled(false);
     gpio_set_level(STEP,0);
     gpio_set_level(DIR,cfg::cwHigh);
     gpio_config_t outputs={};
-    outputs.pin_bit_mask=(1ULL<<EN)|(1ULL<<DIR)|(1ULL<<STEP);
+    outputs.pin_bit_mask=(1ULL<<DIR)|(1ULL<<STEP);
+    if constexpr(cfg::switchedEnable) outputs.pin_bit_mask|=1ULL<<EN;
     outputs.mode=GPIO_MODE_INPUT_OUTPUT; // sample actual pad levels for bench checks
     ESP_ERROR_CHECK(gpio_config(&outputs));
     gptimer_config_t conf={};
@@ -75,12 +85,12 @@ void drive(int target,int64_t now) {
     heartbeat=sign?cfg::tickHz/4:0;
     if(!sign) {
         rate=0;
-        gpio_set_level(EN,cfg::enableLow);
+        setEnabled(false);
         direction=0;
     } else if(direction!=sign) {
         rate=0;
         gpio_set_level(DIR,(sign>0)==cfg::cwHigh);
-        gpio_set_level(EN,!cfg::enableLow);
+        setEnabled(true);
         direction=sign;
         ready=now+2;
     } else if(now>=ready) {
@@ -162,7 +172,9 @@ int readEncoder() {return (low(cfg::encA)<<1)|low(cfg::encB);}
 struct Report {
     int64_t ms;
     uint32_t ticks, pulses;
-    int oled, enable, step, dir, detents;
+    int oled;
+    const char *enable;
+    int step, dir, detents;
     bool push, start;
     State state;
     Field field;
@@ -181,7 +193,7 @@ void reportTask(void*) {
         Frame::speed(rpm,r.speed);
         Frame::clock(time,r.seconds);
         ESP_LOGI(TAG,"ms=%" PRId64 " state=%s rpm=%s time=%s field=%s%s oled=%s nvs=%s presets=%d "
-                 "enc=%d push=%d start=%d en=%d step=%d dir=%d ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
+                 "enc=%d push=%d start=%d en=%s step=%d dir=%d ticks=%" PRIu32 " pulses=%" PRIu32 "%s%s",
                  r.ms,states[r.state],rpm,time,fields[r.field],r.edit?"*":"",
                  r.oled==0x3c?"0x3C":r.oled==0x3d?"0x3D":"offline",
                  storageOK?"ready":"failed",r.presets,r.detents,r.push,r.start,
@@ -256,7 +268,7 @@ extern "C" void app_main() {
             int presets=0;
             for(bool used:ui.used) presets+=used;
             Report r{now,ticks,pulses,ready?display.address:0,
-                     gpio_get_level(EN),gpio_get_level(STEP),gpio_get_level(DIR),
+                     enableStatus(),gpio_get_level(STEP),gpio_get_level(DIR),
                      detents,low(cfg::push),low(cfg::start),ui.state,ui.field,ui.edit,
                      ui.value.speed,seconds,presets,now<until?notice:nullptr};
             xQueueOverwrite(reports,&r);

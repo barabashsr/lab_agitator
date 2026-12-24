@@ -4,7 +4,7 @@
 
 **Board identified, flash pending.** Local serial access now works. With USB only, `./tools/device.sh check` at `/dev/cu.usbmodem1101` identified an ESP32-C3 QFN32 revision 0.4, embedded 4 MB XMC flash, 40 MHz crystal and native USB Serial/JTAG. The hardware address reported by esptool matched the USB serial number. The board was then disconnected for OLED and encoder wiring. No erase, write or motor start was requested by the check.
 
-The user authorized replacing the existing firmware and requested incremental commits. The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0/1, A4988 EN/STEP/DIR on 2/3/4, encoder CLK/DT/SW on 5/6/7 and Start/Stop on 10. **Check that SW has moved off GPIO10.** Fit a 10 kΩ pull-up to 3V3 on GPIO2/EN when wiring the driver. Keep VMOT disconnected during USB setup. Do not start the motor remotely.
+The user authorized replacing the existing firmware and requested incremental commits. The [grouped SuperMini pinout](wiring.md#all-connections) uses OLED SDA/SCL on 0/1, A4988 STEP/DIR on 3/4, encoder CLK/DT/SW on 5/6/7 and Start/Stop on 10. **Check that SW has moved off GPIO10.** Disconnect EN from GPIO2 and remove its pull-up. Wire A4988 EN to logic GND. The motor can hold current at rest. Keep VMOT disconnected during USB setup. Do not start the motor remotely.
 
 ## Implementation and checks
 
@@ -18,4 +18,4 @@ The user authorized replacing the existing firmware and requested incremental co
 1. After USB reconnection, verify the board identity again and run [the flash procedure](firmware.md#flashing-the-supermini) from the repository root. Rebuild if sources have changed. The helper uses `build/` and does not request a full erase.
 2. Run `./tools/device.sh idle`, then `./tools/device.sh monitor`. Follow the [OLED and encoder test](wiring.md#oled-and-encoder-first). Record the detected address, actual screen appearance, detents, reset and save/load after a power cycle.
 3. With the Start/Stop button fitted and VMOT still off, check timed runs, live edits, pause, stop from a submenu and timeout. Verify no restart after power cycling.
-4. The user confirmed the A4988. Set MS1, MS2 and MS3 high for 1/16 microstepping. Confirm step angle, winding pairs, current limit, logic levels, EN high at reset and mechanical guarding. The defaults assume 1.8°, active-low enable, four encoder transitions and the pictured 2.42-inch SSD1309. Follow the [unloaded tests](wiring.md#driver-and-motor) with the wire removed.
+4. The user confirmed the A4988. Set MS1, MS2 and MS3 high for 1/16 microstepping. Confirm step angle, winding pairs, current limit, logic levels, EN grounded and mechanical guarding. The defaults assume 1.8°, four encoder transitions and the pictured 2.42-inch SSD1309. Follow the [unloaded tests](wiring.md#driver-and-motor) with the wire removed.

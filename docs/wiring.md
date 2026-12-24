@@ -8,14 +8,14 @@ Use the numbers printed on the **ESP32-C3 SuperMini**. They are GPIO numbers, in
 |---|---|---|---|
 | 0 | OLED SDA | 5 | Encoder CLK |
 | 1 | OLED SCL / SCK | 6 | Encoder DT |
-| 2 | A4988 EN / ENABLE | 7 | Encoder SW |
+| 2 | Leave free for boot | 7 | Encoder SW |
 | 3 | A4988 STEP | 8, 9 | Leave free for boot |
 | 4 | A4988 DIR | 10 | Start/Stop button |
 | | | 20, 21 | UART, leave free |
 
-**If you used the earlier wiring, move encoder SW from GPIO10 to GPIO7 before testing.** GPIO10 now starts and stops the motor. Move CLK from 6 to 5, DT from 7 to 6, A4988 EN from 5 to 2 with its pull-up, and the Start/Stop button from 20 to 10. OLED, STEP and DIR keep their original pins.
+**If you used the earlier wiring, move encoder SW from GPIO10 to GPIO7 before testing.** GPIO10 now starts and stops the motor. Move CLK from 6 to 5, DT from 7 to 6 and the Start/Stop button from 20 to 10. OLED, STEP and DIR keep their original pins.
 
-- **GPIO2** connects directly to A4988 EN. Fit a **10 kΩ resistor between that signal and 3V3**. GPIO2 is a [boot pin that should read high at reset](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c3/schematic-checklist.html#strapping-pins). High also [disables the A4988 outputs](https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf). Check for a carrier jumper or pull-down that could hold EN low. Leave the ESP32 reset/EN pin alone.
+- **A4988 EN goes to driver logic GND.** Disconnect the old EN wire from the ESP32 and remove its pull-up first. Leave GPIO2 and the SuperMini reset pin alone. The driver [enables the motor outputs with EN low](https://www.allegromicro.com/-/media/files/datasheets/a4988-datasheet.pdf).
 - **GPIO3 and GPIO4** each need a separate 10 kΩ resistor to GND for defined STEP and DIR levels at boot.
 - **GPIO5, GPIO6, GPIO7 and GPIO10** have internal pull-ups. Connect the separate normally open Start/Stop button between GPIO10 and GND. Leave GPIO10 open if the button is absent.
 - **3V3 and GND** supply compatible logic modules. Join the encoder, switches, OLED, driver logic and motor supply grounds. Keep motor current out of the SuperMini ground wiring. Leave GPIO18/19 for native USB.
@@ -62,8 +62,7 @@ The selected carrier is an **A4988**. Check its labels and orientation against t
 
 ```text
 SuperMini                       A4988
-        2 ─────────┬─────────── EN
-      3V3 ── 10 kΩ ┘
+      GND ───────────────────── EN (always enabled)
         3 ─────────┬─────────── STEP
       GND ── 10 kΩ ┘
         4 ─────────┬─────────── DIR
@@ -72,15 +71,15 @@ SuperMini                       A4988
       GND ───────────────────── logic GND
 ```
 
-Connect RST to SLP and ensure both are high. With USB power only, verify EN is near 3.3 V while reset is held and while stopped. Verify STEP is low at rest. The firmware counts rising edges and requests CW with DIR high.
+Connect RST to SLP and ensure both are high. With power off, verify continuity from EN to driver logic GND. With USB only, verify STEP is low at rest. The firmware counts rising edges and requests CW with DIR high.
 
-For another chip consult its carrier documentation. Confirm 3.3 V input compatibility, active-low enable and minimum pulse width. Do not apply 5 V to an ESP32 input. With motor power present and logic unpowered, the 3V3 pull-up cannot guarantee disable. Power logic first and remove motor power first.
+**The motor can pull into position as soon as VMOT is applied.** Stop, Pause, timeout, reset and software faults cannot remove winding current. Check the current limit and cooling for continuous holding, including while idle. Provide an accessible hardware cutoff for VMOT. Power logic first and remove motor power first. Never apply 5 V to an ESP32 input.
 
 1. With everything unpowered, identify winding pairs with a meter. Connect one winding to 1A/1B and the other to 2A/2B. Never connect or disconnect the motor under power.
 2. Use a separate motor supply within carrier ratings at VMOT and motor GND. Keep motor current out of the ESP ground wiring. Fit a correctly polarized electrolytic capacitor of at least 47 µF close to VMOT/GND, rated above supply voltage with margin. Never feed VMOT into the SuperMini.
 3. Set the current limit per the exact carrier instructions, sense resistor and motor phase rating. NEMA 17 specifies frame size. It does not determine the current or step angle. Check cooling and keep wiring clear of the rotating assembly.
 4. Flash with motor power off. Confirm STOPPED and zero RPM. Test the encoder, timer, presets and button before enabling motor power.
 5. Secure the unloaded motor with the wire removed. Set +1.0 RPM and 10 seconds. Apply driver power and press Start. Check direction, stop and automatic timeout. Repeat at negative speed. At 1 RPM and 3200 pulses per revolution the shaft should turn about 60° in 10 seconds, allowing for acceleration. Check a full minute for calibration.
-6. Verify pause, power cycling, stop from a submenu and absence of unexpected restart. Remove power before fitting a secured, centered wire. Guard the rotating parts, secure the can and check clearance at the lowest speed. Stop if the wire whips or strikes the can. Provide an accessible hardware power cutoff. The software button is not an emergency stop.
+6. Verify pause and stop from a submenu. With VMOT off, power-cycle USB and check for no unexpected restart. Remove power before fitting a secured, centered wire. Guard the rotating parts, secure the can and check clearance at the lowest speed. Stop if the wire whips or strikes the can. Provide an accessible hardware power cutoff. The software button is not an emergency stop.
 
 See [Espressif GPIO notes](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-reference/peripherals/gpio.html) for pin restrictions.

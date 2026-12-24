@@ -58,13 +58,13 @@ After flashing, leave the motor power disconnected and the controls untouched. R
 ./tools/device.sh monitor
 ```
 
-The idle check looks for at least four seconds of stopped, zeroed status, released switches, a working NVS handle, disabled EN, low STEP, no pulses since boot and a timer callback rate within 5% of 20 kHz. A bare board can pass with `oled=offline`. With a panel fitted, also verify a stable `0x3C` or `0x3D` and inspect the screen.
+The idle check looks for at least four seconds of stopped, zeroed status, released switches, a working NVS handle, the configured EN mode, low STEP, no pulses since boot and a timer callback rate within 5% of 20 kHz. A bare board can pass with `oled=offline`. With a panel fitted, also verify a stable `0x3C` or `0x3D` and inspect the screen.
 
 A low-priority task prints status over the [ESP-IDF secondary console](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32c3/api-guides/usb-serial-jtag-console.html) on input and state changes, every two seconds at rest and every second during a run. USB provides no commands to start or change motion. The queue retains only the newest report so a slow reader can miss intermediate events.
 
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
 - `enc` counts signed detents since boot, even without the display. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
-- `en`, `step` and `dir` sample GPIO levels. At rest expect `en=1 step=0` with the active-low profile. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
+- `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 
 Preset slots use NVS namespace agitator, keys p1 through p5. Each holds two signed 32-bit integers in order, speed in tenths of RPM and interval in seconds. Invalid length or out-of-range values are ignored. Only confirmed saves write flash. NVS failure leaves normal operation available without persistent saving. The firmware does not automatically erase NVS.
 
@@ -81,7 +81,7 @@ Default direct drive uses 200 full steps per revolution and 16 microsteps per st
 | 12.5 | 666.667 Hz |
 | 99.9 | 5328 Hz |
 
-GPTimer requests a 20 kHz interrupt. The accumulator emits a one-tick STEP pulse, nominally 50 µs high. Individual intervals are quantized to 50 µs. The direction and enable outputs settle for 2 ms before pulses. The command ramps by 0.1 RPM every 5 ms, nominally 20 RPM/s. Stop, timeout and pause cut pulses and disable the driver immediately on processing. Shaft coast, missed steps, stalls and driver faults are not measured. The interrupt can also disable a nonzero pulse stream if the main loop stops updating for roughly 250 ms while interrupts continue. These software checks cannot replace a hardware cutoff.
+GPTimer requests a 20 kHz interrupt. The accumulator emits a one-tick STEP pulse, nominally 50 µs high. Individual intervals are quantized to 50 µs. The direction output settles for 2 ms before pulses. The command ramps by 0.1 RPM every 5 ms, nominally 20 RPM/s. Stop, timeout and pause cut pulses immediately on processing. The SuperMini keeps the A4988 enabled even when the pulse watchdog trips. Shaft coast, missed steps, stalls and driver faults are not measured. The interrupt can also disable a nonzero pulse stream if the main loop stops updating for roughly 250 ms while interrupts continue. These software checks cannot replace a hardware cutoff.
 
 ## Reproducible checks
 

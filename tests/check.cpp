@@ -8,7 +8,7 @@ static_assert(cfg::sda==0 && cfg::scl==1 && cfg::step==3 && cfg::dir==4);
 #ifdef AGITATOR_DEVKIT
 static_assert(cfg::enable==5 && cfg::encA==6 && cfg::encB==7 && cfg::push==10 && cfg::start==18);
 #else
-static_assert(cfg::enable==2 && cfg::enableLow && cfg::encA==5 && cfg::encB==6 &&
+static_assert(!cfg::switchedEnable && cfg::encA==5 && cfg::encB==6 &&
               cfg::push==7 && cfg::start==10);
 #endif
 

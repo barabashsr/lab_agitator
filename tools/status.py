@@ -8,10 +8,12 @@ import serial
 
 def check_idle(fields, previous):
     expected = dict(state="STOPPED", rpm="0.0", time="00:00:00", nvs="ready",
-                    push="0", start="0", en="1", step="0", pulses="0")
+                    push="0", start="0", step="0", pulses="0")
     for key, value in expected.items():
         if fields.get(key) != value:
             raise ValueError(f"Expected {key}={value}, got {fields.get(key)}")
+    if fields.get("en") not in ("fixed", "1"):
+        raise ValueError("Expected fixed EN wiring or a high EN output")
     if fields.get("oled") not in ("0x3C", "0x3D", "offline"):
         raise ValueError("Missing or invalid OLED status")
     ms, ticks = int(fields["ms"]), int(fields["ticks"])
@@ -47,6 +49,8 @@ def listen(port, idle):
             if panel == "offline":
                 panel = "offline (controls locked)"
             print(f"Idle check passed. OLED {panel}.")
+            if fields["en"] == "fixed":
+                print("EN wired low by design. Idle means no steps. Motor current can still flow.")
             return
     raise ValueError("No complete four-second status window within 12 seconds")
 

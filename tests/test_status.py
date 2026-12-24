@@ -28,6 +28,11 @@ class StatusTest(unittest.TestCase):
         first = report(1000, 20000)
         for fault in (report(3000, 60000, step=1), report(3000, 60000, "offline"),
                       report(20, 400), report(3000, 20000),
+                      report(3000, 60000).replace(b"en=1", b"en=0"),
                       report(3000, 60000).replace(b"pulses=0", b"pulses=1")):
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 self.check(first + fault)
+
+    def test_fixed_enable(self):
+        data = report(1000, 20000) + report(5000, 100000)
+        self.assertIn("Motor current can still flow", self.check(data.replace(b"en=1", b"en=fixed")))
