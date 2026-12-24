@@ -17,6 +17,11 @@ struct Sample {
     Panel panel{};
 };
 
+struct Radio {
+    int dbm=0,reason=0,reset=0;
+    uint32_t wifiDrops=0,connections=0,failed=0,confirmed=0;
+};
+
 inline bool validId(const char *id) {
     size_t i=0;
     for(;id[i];++i) {
@@ -40,7 +45,7 @@ struct Topics {
 };
 
 inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t boot,
-                   uint32_t sequence,int64_t unixMs) {
+                   uint32_t sequence,int64_t unixMs,const Radio *radio=nullptr) {
     if(!validId(id) || !s.setting.valid()) return false;
     char temp[16];
     Temperature::format(temp,s.temperature);
@@ -63,6 +68,11 @@ inline bool encode(char *out,size_t len,const Sample &s,const char *id,uint64_t 
         pos+=size;
         return true;
     };
+    if(radio && !add(",\"hb\":1,\"rssi\":%d,\"wifi_reason\":%d,\"reset\":%d,"
+                     "\"wifi_drops\":%" PRIu32 ",\"mqtt_connections\":%" PRIu32
+                     ",\"publish_errors\":%" PRIu32 ",\"confirmed\":%" PRIu32,
+                     radio->dbm,radio->reason,radio->reset,radio->wifiDrops,
+                     radio->connections,radio->failed,radio->confirmed)) return false;
     if(!add(",\"reveal\":true,\"revision\":%" PRIu32 ",\"ack\":%" PRIu32 ",\"result\":\"%s\",\"slots\":[",
             s.panel.revision,s.panel.ack,s.panel.result)) return false;
     for(int i=0;i<cfg::presetCount;++i) {

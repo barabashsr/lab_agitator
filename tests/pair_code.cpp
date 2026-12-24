@@ -15,6 +15,7 @@ int main() {
     assert(connection("pair")==Connection::Offline && connection("wifi")==Connection::Offline);
     assert(connection("broker")==Connection::Wifi && connection("clock")==Connection::Wifi);
     assert(connection("online")==Connection::Online);
+    assert(connection("stale")==Connection::Wifi);
     Controller c;
     Frame prev;
     prev.render(c,"SAVE ERROR");

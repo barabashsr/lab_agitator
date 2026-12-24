@@ -21,6 +21,6 @@ struct PairCode {
 enum class Connection { Hidden, Offline, Wifi, Online };
 inline Connection connection(const char *state) {
     if(!strcmp(state,"online")) return Connection::Online;
-    if(!strcmp(state,"clock") || !strcmp(state,"broker")) return Connection::Wifi;
+    if(!strcmp(state,"clock") || !strcmp(state,"broker") || !strcmp(state,"stale")) return Connection::Wifi;
     return Connection::Offline;
 }

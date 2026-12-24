@@ -1,4 +1,5 @@
 #include "telemetry.hpp"
+#include "heartbeat.hpp"
 #include "pairing.hpp"
 #include "direct.hpp"
 #include "esp_check.h"
@@ -8,6 +9,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_partition.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -34,6 +36,9 @@ constexpr auto tag="labnet";
 constexpr EventBits_t retry=BIT0, ipReady=BIT1, clockReady=BIT2, brokerReady=BIT3;
 QueueHandle_t samples, commands, approvals;
 std::atomic<uint32_t> paired{0};
+Heartbeat heartbeat;
+std::atomic<uint32_t> wifiDrops{0},connections{0};
+std::atomic<bool> expectReceipt{false};
 uint32_t numeric(const char *digits) {
     uint32_t n=1;
     for(int i=0;i<3;++i) {
@@ -93,6 +98,7 @@ void wifiEvent(void*,esp_event_base_t base,int32_t id,void *data) {
     } else if(base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED) {
         auto reason=static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
         disconnectReason=reason;
+        ++wifiDrops;
         ESP_LOGI(tag,"Wi-Fi disconnected, reason %u",unsigned(reason));
         xEventGroupClearBits(events,ipReady|brokerReady);
         xEventGroupSetBits(events,retry);
@@ -102,11 +108,14 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
     auto event=static_cast<esp_mqtt_event_handle_t>(data);
     auto &c=*static_cast<Config*>(arg);
     if(id==MQTT_EVENT_CONNECTED) {
+        ++connections;
+        heartbeat.reset(uint32_t(esp_timer_get_time()/1000));
         if(c.web) esp_mqtt_client_subscribe(event->client,c.topics.command,0);
         esp_mqtt_client_publish(event->client,c.topics.availability,"online",0,1,1);
         xEventGroupSetBits(events,brokerReady);
     } else if(id==MQTT_EVENT_DISCONNECTED) {
         xEventGroupClearBits(events,brokerReady);
+        heartbeat.reset(uint32_t(esp_timer_get_time()/1000));
         if(commands) xQueueReset(commands);
         if(approvals) xQueueReset(approvals);
     } else if(id==MQTT_EVENT_DATA && c.web && !event->retain && !event->dup &&
@@ -114,6 +123,10 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
               event->data_len==event->total_data_len && event->topic &&
               size_t(event->topic_len)==strlen(c.topics.command) &&
               !memcmp(event->topic,c.topics.command,event->topic_len)) {
+        if(event->data_len>=5 && !memcmp(event->data,"seen ",5)) {
+            heartbeat.receive(event->data,event->data_len,c.boot,esp_timer_get_time()/1000);
+            return;
+        }
         if(event->data_len==10 && !memcmp(event->data,"paired ",7)) {
             paired=numeric(event->data+7);
             return;
@@ -203,7 +216,7 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
     options.session.last_will={c.topics.availability,"offline",0,1,1};
     options.session.keepalive=15;
     options.network.reconnect_timeout_ms=5000;
-    options.network.timeout_ms=5000;
+    options.network.timeout_ms=10000;
     options.task.priority=2;
     options.outbox.limit=4096;
     auto mqtt=esp_mqtt_client_init(&options);
@@ -277,6 +290,10 @@ void changeNetwork(Config &c,const setup::Network &candidate) {
     setup::result(joined?setup::Storage:failure);
 }
 void run(Config &c) {
+    expectReceipt=c.web;
+    Radio radio;
+    radio.reset=int(esp_reset_reason());
+    ESP_LOGI(tag,"Boot reset reason %d",radio.reset);
     if(initWifi(c)!=ESP_OK) return;
     esp_fill_random(&c.boot,sizeof(c.boot));
     uint32_t sequence=0;
@@ -284,8 +301,15 @@ void run(Config &c) {
     int64_t nextWifi=0;
     bool startedTime=false;
     if(c.saved.valid() && esp_wifi_connect()!=ESP_OK) xEventGroupSetBits(events,retry);
+    // Let station association start before bringing up the second radio.
+    // Bound the delay so a missing router cannot block Bluetooth setup.
+    if(c.bluetooth && c.saved.valid()) {
+        xEventGroupWaitBits(events,ipReady,pdFALSE,pdFALSE,pdMS_TO_TICKS(3500));
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
     if(c.bluetooth && !setup::start(c.setupKey)) ESP_LOGE(tag,"Bluetooth setup unavailable");
     bool stopped=false;
+    int64_t nextRadio=0;
     for(;;) {
         Sample sample;
         bool fresh=xQueueReceive(samples,&sample,pdMS_TO_TICKS(500))==pdTRUE;
@@ -311,6 +335,14 @@ void run(Config &c) {
             continue;
         }
         if(!c.saved.valid()) {link="pair";continue;}
+        if(c.web && now>=nextRadio) {
+            if(esp_wifi_sta_get_rssi(&radio.dbm)!=ESP_OK) radio.dbm=0;
+            ESP_LOGI(tag,"Radio rssi=%d dBm wifi_drops=%" PRIu32 " reason=%d mqtt_connections=%" PRIu32
+                     " sent=%" PRIu32 " confirmed=%" PRIu32 " publish_errors=%" PRIu32,
+                     radio.dbm,wifiDrops.load(),disconnectReason.load(),connections.load(),
+                     sequence,heartbeat.confirmed.load(),radio.failed);
+            nextRadio=now+5000;
+        }
         auto bits=xEventGroupGetBits(events);
         if(!(bits&ipReady)) {
             link="wifi";
@@ -333,6 +365,12 @@ void run(Config &c) {
         }
         if(!(bits&brokerReady)) { link="broker"; continue; }
         link="online";
+        if(c.web && heartbeat.stalled(uint32_t(now))) {
+            ESP_LOGW(tag,"No fresh server receipt in 12 s, reconnecting MQTT");
+            heartbeat.reset(uint32_t(now));
+            esp_mqtt_client_disconnect(mqtt);
+            continue;
+        }
         Approval code;
         if(approvals && xQueueReceive(approvals,&code,0)==pdTRUE && now-code.created<2500)
             esp_mqtt_client_publish(mqtt,c.topics.pair,code.payload,0,0,0);
@@ -340,11 +378,16 @@ void run(Config &c) {
         timeval tv;
         gettimeofday(&tv,nullptr);
         int64_t unixMs=int64_t(tv.tv_sec)*1000+tv.tv_usec/1000-(now-sample.uptime);
-        char payload[768];
+        char payload[1024];
         if(!c.web) sample.panel.revision=0;
-        if(encode(payload,sizeof(payload),sample,c.id,c.boot,++sequence,unixMs)) {
+        radio.reason=disconnectReason.load();
+        radio.wifiDrops=wifiDrops.load();
+        radio.connections=connections.load();
+        radio.confirmed=heartbeat.confirmed.load();
+        if(encode(payload,sizeof(payload),sample,c.id,c.boot,++sequence,unixMs,c.web?&radio:nullptr)) {
             // Live snapshots only. No queue of stale history on reconnect.
-            esp_mqtt_client_publish(mqtt,c.topics.state,payload,0,0,0);
+            heartbeat.sent=sequence;
+            if(esp_mqtt_client_publish(mqtt,c.topics.state,payload,0,0,0)<0) ++radio.failed;
         }
     }
 }
@@ -389,5 +432,10 @@ bool submitCode(const char *digits,int64_t now,uint32_t request) {
 void offer(const Sample &sample) {
     if(samples) xQueueOverwrite(samples,&sample);
 }
-const char *status() { return link.load(); }
+const char *status() {
+    const char *value=link.load();
+    if(expectReceipt.load() && !strcmp(value,"online") &&
+       !heartbeat.live(uint32_t(esp_timer_get_time()/1000))) return "stale";
+    return value;
+}
 }
