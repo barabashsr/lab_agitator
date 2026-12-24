@@ -1,0 +1,67 @@
+package main
+
+import (
+	"crypto/sha256"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	mqtt "github.com/mochi-mqtt/server/v2"
+	"github.com/mochi-mqtt/server/v2/packets"
+)
+
+func TestPanel(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	hash := sha256.Sum256([]byte(key))
+	b := &Bridge{operator: hash[:]}
+	now := time.Now()
+	b.state = Snapshot{Boot: "0123456789abcdef", Revision: 9, Seq: 17, OLED: true, Uptime: 8000, Time: now.UnixMilli(), State: "stopped"}
+	b.seen = now
+	b.connected = true
+	var sent string
+	b.publish = func(p []byte) error { sent = string(p); return nil }
+	call := func(secret, body string) int {
+		r := httptest.NewRequest("POST", "/api/command", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+secret)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, r)
+		return w.Code
+	}
+	body := `{"action":"start","rpm":-3,"seconds":10,"revision":9,"boot":"0123456789abcdef"}`
+	if call("bad", body) != 401 || call(key, strings.Replace(body, "-3", "1000", 1)) != 409 || call(key, strings.Replace(body, "-3", "0", 1)) != 409 || call(key, strings.Replace(body, "9,", "8,", 1)) != 409 || sent != "" {
+		t.Fatal("unsafe request accepted")
+	}
+	if call(key, body) != 202 || sent != "0123456789abcdef 17 9 8000 start -3 10 0" || call(key, body) != 409 {
+		t.Fatal("unexpected command or duplicate")
+	}
+	b.pending = 0
+	b.seen = now.Add(-6 * time.Second)
+	if call(key, body) != 409 {
+		t.Fatal("stale command accepted")
+	}
+}
+func TestIdentity(t *testing.T) {
+	secret := strings.Repeat("b", 64)
+	hash := sha256.Sum256([]byte(secret))
+	b := &Bridge{key: hash[:]}
+	c := &mqtt.Client{ID: device}
+	var pk packets.Packet
+	pk.Connect.Clean = true
+	pk.Connect.Username = []byte(device)
+	if b.OnConnectAuthenticate(c, pk) {
+		t.Fatal("missing key accepted")
+	}
+	pk.Connect.Password = []byte(secret)
+	if !b.OnConnectAuthenticate(c, pk) {
+		t.Fatal("valid client refused")
+	}
+	pk.Connect.WillTopic = prefix + "command"
+	if b.OnConnectAuthenticate(c, pk) {
+		t.Fatal("command will accepted")
+	}
+	if b.OnACLCheck(c, prefix+"command", true) || b.OnACLCheck(c, "#", false) || !b.OnACLCheck(c, prefix+"command", false) {
+		t.Fatal("bad permissions")
+	}
+}

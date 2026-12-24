@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111a24"><title>Agitator 01 · Lab</title>
+<link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+</head><body>
+<main>
+<header><svg viewBox="0 0 42 42" width="38" height="38" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><circle cx="21" cy="21" r="4"/><path d="M25 7a15 15 0 0 1 11 15l-5-4M17 35A15 15 0 0 1 6 20l5 4M8 13a15 15 0 0 1 10-6m16 22a15 15 0 0 1-10 6"/></g></svg><h1>Agitator <span>01</span></h1><button id="logout" class="link" hidden>Lock</button></header>
+<section id="login">
+<h2>Operator access</h2>
+<p>Enter the access key for this instrument.</p>
+<form id="unlock"><label>Access key<input id="key" type="password" autocomplete="current-password" required maxlength="64" spellcheck="false"></label>
+<button class="primary">Unlock panel</button></form>
+<p id="error" role="alert"></p>
+</section>
+<div id="panel" hidden>
+<section class="instrument">
+<div class="split"><strong id="status">Connecting</strong><small id="age"></small></div>
+<div class="grid readouts">
+<div>Set speed <b id="speed">—</b> RPM</div>
+<div><span id="timerLabel">Timer</span> <b id="timer">—</b> HH : MM : SS</div>
+</div>
+<progress id="progress" max="1" value="0"></progress>
+<div class="split"><span id="probe">Probe unavailable</span><span id="run">No data</span></div>
+</section>
+<p id="message" role="status">Waiting for the controller</p>
+<div class="grid controls"><button id="toggle" class="primary" disabled>Start</button><button id="stop" disabled>Stop &amp; reset</button></div>
+<section><div class="split"><h2>Run settings</h2><button class="link" id="revert">Reset edits</button></div>
+<div class="grid">
+<label>Signed RPM<input type="number" step="0.1" min="-99.9" max="99.9" id="rpm" required></label>
+<label>Time · hh:mm:ss<input id="time" type="text" maxlength="8" placeholder="00:00:00" required></label>
+</div>
+<p>Negative RPM reverses direction. Zero time runs continuously. Changing the timer resets its progress.</p>
+<button id="set" disabled>Apply settings</button></section>
+<section>
+<h2>Presets</h2>
+<label><select aria-label="Preset" id="slots"></select></label>
+<div class="grid"><button id="load" disabled>Load</button><button id="save" disabled>Save current</button></div>
+</section>
+<footer>RPM is a setpoint. Motion and motor power are unverified. A lost connection leaves the run going. Use the local power cutoff in an emergency.</footer>
+</div>
+<dialog id="check"><form method="dialog"><h2 id="question"></h2><p id="details"></p><div class="grid"><button value="cancel" autofocus>Cancel</button><button value="yes" class="primary" id="confirm">Confirm</button></div></form></dialog>
+</main></body></html>
