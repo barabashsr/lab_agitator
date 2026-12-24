@@ -3,6 +3,7 @@
 ESP32-C3 SuperMini controller for a rotating steel wire, with a NEMA 17 stepper, A4988 driver, SSD1309 I²C OLED, rotary encoder, Start/Stop button and optional DS18B20 temperature probe.
 
 - [OLED and encoder wiring](docs/wiring.md#oled-and-encoder-first) · [All connections and motor commissioning](docs/wiring.md#all-connections)
+- [StepperOnline motor leads and driver labels](docs/wiring.md#motor-leads)
 - [Three-wire DS18B20 on GPIO20](docs/wiring.md#ds18b20-temperature-probe)
 - [Controls, timer and presets](docs/controls.md)
 - [Build, flash and test](docs/firmware.md)
