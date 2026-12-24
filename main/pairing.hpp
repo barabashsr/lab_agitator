@@ -1,7 +1,50 @@
 #pragma once
-#include "display.hpp"
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
+#include <cstdint>
+#include <cstring>
 
-// Dedicated boot mode. The motion loop is never entered during pairing.
-[[noreturn]] void pairWifi(QueueHandle_t frames);
+namespace setup {
+constexpr int64_t windowMs=300000;
+inline bool open(int64_t uptime) {return uptime>=0 && uptime<windowMs;}
+enum Status : uint8_t { Ready, Joining, Saved, Failed, Busy, Storage, Invalid };
+struct Network {
+    char ssid[33]{}, password[64]{};
+    bool valid() const {
+        return ssid[0] && !ssid[32] && !password[63] && strlen(password)>=8;
+    }
+    bool unpack(const uint8_t *plain,size_t length) {
+        if(length<10 || length>96 || !plain[0] || plain[0]>32 ||
+           length<1u+plain[0]+8 || length>1u+plain[0]+63 ||
+           memchr(plain,0,length)) return false;
+        *this={};
+        memcpy(ssid,plain+1,plain[0]);
+        memcpy(password,plain+1+plain[0],length-1-plain[0]);
+        return true;
+    }
+};
+
+// One index byte per ATT write. Works at the minimum 23-byte MTU.
+struct Packet {
+    uint8_t bytes[12+96+16]{};
+    size_t size=0;
+    uint8_t index=0;
+    void reset() {size=0; index=0;}
+    enum Part {Error, More, Complete};
+    Part append(const uint8_t *part,size_t n) {
+        if(n<2 || n>20) {reset();return Error;}
+        uint8_t i=part[0]&127;
+        if(!i) reset();
+        if(i!=index || size+n-1>sizeof(bytes)) {reset();return Error;}
+        memcpy(bytes+size,part+1,n-1);
+        size+=n-1;
+        ++index;
+        if(!(part[0]&128)) return More;
+        index=0;
+        return size>=12+10+16?Complete:Error;
+    }
+};
+
+bool start(const uint8_t *key);
+bool take(Network &candidate);
+void result(Status status);
+void expire(int64_t uptime);
+}

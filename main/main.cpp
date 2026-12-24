@@ -1,7 +1,6 @@
 #include "display.hpp"
 #include "motion.hpp"
 #include "telemetry.hpp"
-#include "pairing.hpp"
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "driver/i2c_master.h"
@@ -265,10 +264,6 @@ extern "C" void app_main() {
     configASSERT(frames && displayResults && reports);
     BaseType_t created=xTaskCreate(displayTask,"oled",4096,nullptr,2,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
-    if(storageOK && low(cfg::push)) {
-        vTaskDelay(pdMS_TO_TICKS(350));
-        if(low(cfg::push)) pairWifi(frames);
-    }
     created=xTaskCreate(reportTask,"status",4096,nullptr,1,nullptr);
     ESP_ERROR_CHECK(created==pdPASS?ESP_OK:ESP_ERR_NO_MEM);
     if(storageOK) {

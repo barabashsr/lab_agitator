@@ -8,6 +8,8 @@ import secrets
 import subprocess
 import sys
 import tempfile
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from provision import SIZE, install
 
@@ -26,7 +28,13 @@ def create_keys(folder):
     return (folder / "device.txt").read_text().strip()
 
 
-def build(folder, key):
+def setup_key(operator):
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=b"lab/v1/agitator/agitator-01",
+                info=b"wifi-setup-v1").derive(operator.encode())
+
+
+def build(folder, key, operator):
+    ble_key = setup_key(operator)
     with (folder / "network.csv").open("w", newline="") as f:
         csv.writer(f).writerows([
             ["key","type","encoding","value"], ["labnet","namespace","",""],
@@ -35,11 +43,13 @@ def build(folder, key):
             ["port","data","u16",5443],
             ["ntp","data","string","pool.ntp.org"],
             ["token","data","string",key],
+            ["setup","data","hex2bin",ble_key.hex()],
         ])
     result = subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate",
                              "network.csv", "network.bin", hex(SIZE)], cwd=folder, capture_output=True)
     image = folder / "network.bin"
-    if result.returncode or not image.exists() or image.stat().st_size != SIZE or key.encode() not in image.read_bytes():
+    if (result.returncode or not image.exists() or image.stat().st_size != SIZE or
+            key.encode() not in image.read_bytes() or ble_key not in image.read_bytes()):
         raise ValueError("Remote profile generation failed")
     return image
 
@@ -52,7 +62,7 @@ if __name__ == "__main__":
     opts = parser.parse_args()
     key = create_keys(opts.keys)
     with tempfile.TemporaryDirectory() as work:
-        image = build(Path(work), key)
+        image = build(Path(work), key, (opts.keys / "operator.txt").read_text().strip())
         if opts.port:
             install(Path(work), opts.port, image)
         else:

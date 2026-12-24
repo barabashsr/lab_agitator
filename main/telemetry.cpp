@@ -1,4 +1,5 @@
 #include "telemetry.hpp"
+#include "pairing.hpp"
 #include "esp_check.h"
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
@@ -13,6 +14,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "mqtt_client.h"
+#include "mbedtls/platform_util.h"
 #include "nvs_flash.h"
 #include <atomic>
 #include <cstring>
@@ -33,9 +35,12 @@ QueueHandle_t samples, commands;
 EventGroupHandle_t events;
 std::atomic<const char *> link{"off"};
 struct Config {
-    char id[33],host[128],ntp[128],ssid[33],pass[64];
-    char ca[4096],cert[4096],key[4096];
-    bool web=false;
+    char id[33],host[128],ntp[128];
+    struct Identity {char ca[4096],cert[4096],key[4096];};
+    Identity *pem=nullptr;
+    setup::Network saved;
+    bool web=false, bluetooth=false;
+    uint8_t setupKey[32];
     char token[80];
     uint64_t boot=0;
     uint16_t port;
@@ -57,9 +62,15 @@ bool load(Config &c) {
     c.web=read("token",c.token);
     bool valid=read("id",c.id) && c.topics.init(c.id) && read("host",c.host) &&
                read("ntp",c.ntp) && nvs_get_u16(nvs,"port",&c.port)==ESP_OK && c.port;
-    if(c.web) valid=valid && strlen(c.token)==64;
-    else valid=valid && read("ssid",c.ssid) && read("pass",c.pass) &&
-               strlen(c.pass)>=8 && read("ca",c.ca) && read("cert",c.cert) && read("key",c.key);
+    if(c.web) {
+        size_t size=sizeof c.setupKey;
+        c.bluetooth=nvs_get_blob(nvs,"setup",c.setupKey,&size)==ESP_OK && size==sizeof c.setupKey;
+        valid=valid && strlen(c.token)==64;
+    } else {
+        c.pem=new(std::nothrow) Config::Identity{};
+        valid=valid && c.pem && read("ssid",c.saved.ssid) && read("pass",c.saved.password) &&
+              c.saved.valid() && read("ca",c.pem->ca) && read("cert",c.pem->cert) && read("key",c.pem->key);
+    }
     nvs_close(nvs);
     return valid;
 }
@@ -91,28 +102,55 @@ void mqttEvent(void *arg,esp_event_base_t,int32_t id,void *data) {
         if(decode(event->data,event->data_len,c.boot,command)) xQueueSend(commands,&command,0);
     }
 }
-esp_err_t initWifi(const Config &c) {
+void restoreNetwork(setup::Network &saved) {
+    nvs_handle_t nvs;
+    if(nvs_open("agitator",NVS_READONLY,&nvs)!=ESP_OK) return;
+    size_t size=sizeof saved;
+    uint8_t legacy=0;
+    if(nvs_get_blob(nvs,"station",&saved,&size)!=ESP_OK || size!=sizeof saved || !saved.valid()) {
+        saved={};
+        // Migrate only a network enrolled by the previous ESP provisioning flow.
+        if(nvs_get_u8(nvs,"wifi_paired",&legacy)==ESP_OK && legacy==1) {
+            wifi_config_t prior{};
+            if(esp_wifi_get_config(WIFI_IF_STA,&prior)==ESP_OK) {
+                memcpy(saved.ssid,prior.sta.ssid,sizeof prior.sta.ssid);
+                memcpy(saved.password,prior.sta.password,sizeof prior.sta.password);
+                if(!saved.valid()) saved={};
+            }
+        }
+    }
+    nvs_close(nvs);
+}
+bool saveNetwork(const setup::Network &candidate) {
+    nvs_handle_t nvs;
+    if(nvs_open("agitator",NVS_READWRITE,&nvs)!=ESP_OK) return false;
+    bool ok=nvs_set_blob(nvs,"station",&candidate,sizeof candidate)==ESP_OK && nvs_commit(nvs)==ESP_OK;
+    nvs_close(nvs);
+    return ok;
+}
+esp_err_t configure(const setup::Network &network) {
+    wifi_config_t wifi{};
+    memcpy(wifi.sta.ssid,network.ssid,sizeof wifi.sta.ssid);
+    memcpy(wifi.sta.password,network.password,sizeof wifi.sta.password);
+    wifi.sta.threshold.authmode=WIFI_AUTH_WPA2_PSK;
+    auto result=esp_wifi_set_config(WIFI_IF_STA,&wifi);
+    mbedtls_platform_zeroize(&wifi,sizeof wifi);
+    return result;
+}
+esp_err_t initWifi(Config &c) {
     ESP_RETURN_ON_ERROR(esp_netif_init(),tag,"netif");
     ESP_RETURN_ON_ERROR(esp_event_loop_create_default(),tag,"event loop");
     if(!esp_netif_create_default_wifi_sta()) return ESP_ERR_NO_MEM;
     wifi_init_config_t init=WIFI_INIT_CONFIG_DEFAULT();
     ESP_RETURN_ON_ERROR(esp_wifi_init(&init),tag,"Wi-Fi init");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA),tag,"Wi-Fi station mode");
+    if(c.web) restoreNetwork(c.saved);
     ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM),tag,"Wi-Fi storage");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT,WIFI_EVENT_STA_DISCONNECTED,
                          wifiEvent,nullptr),tag,"disconnect handler");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT,IP_EVENT_STA_GOT_IP,
                          wifiEvent,nullptr),tag,"IP handler");
-    wifi_config_t wifi{};
-    if(c.web) {
-        ESP_RETURN_ON_ERROR(esp_wifi_get_config(WIFI_IF_STA,&wifi),tag,"saved Wi-Fi");
-        if(!wifi.sta.ssid[0]) {link="pair"; return ESP_ERR_NOT_FOUND;}
-    } else {
-        memcpy(wifi.sta.ssid,c.ssid,strlen(c.ssid));
-        memcpy(wifi.sta.password,c.pass,strlen(c.pass));
-    }
-    wifi.sta.threshold.authmode=WIFI_AUTH_WPA2_PSK;
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA),tag,"Wi-Fi station mode");
-    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA,&wifi),tag,"Wi-Fi config");
+    ESP_RETURN_ON_ERROR(configure(c.saved),tag,"Wi-Fi config");
     ESP_RETURN_ON_ERROR(esp_wifi_start(),tag,"Wi-Fi start");
     ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE),tag,"Wi-Fi power mode");
     esp_sntp_config_t timeConfig=ESP_NETIF_SNTP_DEFAULT_CONFIG(c.ntp);
@@ -134,9 +172,9 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
         options.credentials.authentication.password=c.token;
     } else {
         options.broker.address.transport=MQTT_TRANSPORT_OVER_SSL;
-        options.broker.verification.certificate=c.ca;
-        options.credentials.authentication.certificate=c.cert;
-        options.credentials.authentication.key=c.key;
+        options.broker.verification.certificate=c.pem->ca;
+        options.credentials.authentication.certificate=c.pem->cert;
+        options.credentials.authentication.key=c.pem->key;
     }
     options.session.last_will={c.topics.availability,"offline",0,1,1};
     options.session.keepalive=15;
@@ -154,6 +192,30 @@ esp_mqtt_client_handle_t connectBroker(Config &c) {
     return mqtt;
 }
 
+void changeNetwork(Config &c,const setup::Network &candidate) {
+    // Test in volatile station storage. Never discard the previous network on a bad password.
+    link="joining";
+    esp_wifi_disconnect();
+    xEventGroupClearBits(events,ipReady|retry|brokerReady);
+    bool joined=false;
+    if(configure(candidate)==ESP_OK && esp_wifi_connect()==ESP_OK) {
+        // A delayed disconnect event from the previous network may set retry.
+        // Only a new DHCP lease on the requested SSID qualifies for saving.
+        auto bits=xEventGroupWaitBits(events,ipReady,pdFALSE,pdFALSE,pdMS_TO_TICKS(20000));
+        wifi_ap_record_t ap{};
+        joined=(bits&ipReady) && esp_wifi_sta_get_ap_info(&ap)==ESP_OK &&
+               !strncmp(reinterpret_cast<char*>(ap.ssid),candidate.ssid,sizeof candidate.ssid);
+    }
+    if(joined && saveNetwork(candidate)) {
+        c.saved=candidate;
+        setup::result(setup::Saved);
+        return;
+    }
+    esp_wifi_disconnect();
+    xEventGroupClearBits(events,ipReady|brokerReady);
+    if(configure(c.saved)==ESP_OK && c.saved.valid()) xEventGroupSetBits(events,retry);
+    setup::result(joined?setup::Storage:setup::Failed);
+}
 void run(Config &c) {
     if(initWifi(c)!=ESP_OK) return;
     esp_fill_random(&c.boot,sizeof(c.boot));
@@ -161,12 +223,35 @@ void run(Config &c) {
     esp_mqtt_client_handle_t mqtt=nullptr;
     int64_t nextWifi=0;
     bool startedTime=false;
-    xEventGroupSetBits(events,retry);
+    if(c.saved.valid() && esp_wifi_connect()!=ESP_OK) xEventGroupSetBits(events,retry);
+    if(c.bluetooth && !setup::start(c.setupKey)) ESP_LOGE(tag,"Bluetooth setup unavailable");
+    bool stopped=false;
     for(;;) {
         Sample sample;
         bool fresh=xQueueReceive(samples,&sample,pdMS_TO_TICKS(500))==pdTRUE;
-        auto bits=xEventGroupGetBits(events);
         int64_t now=esp_timer_get_time()/1000;
+        setup::expire(now);
+        if(fresh) stopped=sample.state==Stopped;
+        setup::Network candidate;
+        if(setup::take(candidate)) {
+            if(!stopped || !setup::open(now)) setup::result(setup::Busy);
+            else {
+                if(mqtt) {
+                    esp_mqtt_client_stop(mqtt);
+                    esp_mqtt_client_destroy(mqtt);
+                    mqtt=nullptr;
+                }
+                xEventGroupClearBits(events,brokerReady);
+                xQueueReset(commands);
+                changeNetwork(c,candidate);
+                startedTime=false;
+                nextWifi=0;
+            }
+            mbedtls_platform_zeroize(&candidate,sizeof candidate);
+            continue;
+        }
+        if(!c.saved.valid()) {link="pair";continue;}
+        auto bits=xEventGroupGetBits(events);
         if(!(bits&ipReady)) {
             link="wifi";
             startedTime=false;
@@ -214,16 +299,6 @@ void start() {
     static Config config{};
     link="fault";
     if(!load(config)) return;
-    if(config.web) {
-        // A board may contain station settings left by unrelated firmware.
-        nvs_handle_t setup;
-        uint8_t paired=0;
-        if(nvs_open("agitator",NVS_READONLY,&setup)==ESP_OK) {
-            nvs_get_u8(setup,"wifi_paired",&paired);
-            nvs_close(setup);
-        }
-        if(paired!=1) { link="pair"; return; }
-    }
     if(config.web && !(commands=xQueueCreate(2,sizeof(Command)))) return;
     samples=xQueueCreate(1,sizeof(Sample));
     events=xEventGroupCreate();
