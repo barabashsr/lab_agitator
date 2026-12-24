@@ -80,9 +80,10 @@
       loop: [18440, 18441]
     - name: Stage isolated proxy locations
       ansible.builtin.copy:
-        src: routes.conf
-        dest: "{{ root }}/routes.conf"
+        src: "{{ item }}"
+        dest: "{{ root }}/{{ item }}"
         mode: "0644"
+      loop: [routes.conf, lab.conf]
     - name: Validate, back up and reload the existing file bind mount in place
       ansible.builtin.shell: |
         python3 - <<'PY'
@@ -101,6 +102,16 @@
         else:
             assert old.count(marker) == 1 and "/agitator" not in old
             new = old.replace(marker, routes + marker)
+        # Keep the original host first so it remains the default TLS listener.
+        host = Path("{{ root }}/lab.conf").read_text()
+        start = "    # BEGIN lab-agitator-host\n"
+        end = "    # END lab-agitator-host\n"
+        if start in new:
+            assert new.count(start) == new.count(end) == 1
+            new = new[:new.index(start)] + host + new[new.index(end)+len(end):]
+        elif Path("/opt/nginx/certs/lab.polzaoil.ru.fullchain.cer").is_file():
+            assert "server_name lab.polzaoil.ru;" not in new and new.rstrip().endswith("}")
+            new = new[:new.rindex("}")] + host + new[new.rindex("}"):]
         if new != old:
             backup = Path("{{ root }}/nginx.before")
             if not backup.exists():
