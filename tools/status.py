@@ -1,4 +1,5 @@
 """Listen to the agitator without sending commands or requesting a reset."""
+import errno
 import re
 import sys
 import time
@@ -71,11 +72,16 @@ if __name__ == "__main__":
             device.dtr = device.rts = True
             device.port = sys.argv[2]
             device.open()
-            device.rts = False
-            device.dtr = False
+            try:
+                device.rts = False
+                device.dtr = False
+            except OSError as error:
+                # Pseudo-terminals replaying a capture have no modem lines.
+                if error.errno != errno.ENOTTY:
+                    raise
             device.reset_input_buffer()
             listen(device, sys.argv[1] == "idle")
     except KeyboardInterrupt:
         pass
-    except (serial.SerialException, KeyError, ValueError) as error:
+    except (OSError, KeyError, ValueError) as error:
         sys.exit(f"USB status check failed: {error}")
