@@ -25,6 +25,8 @@ The browser needs the server to authorize a new Bluetooth link. Once authorized,
 3. Enter the password (8–63 bytes) for a WPA2-Personal network and tap **Подключить к Wi-Fi**. Keep the tab open. The board tests the network in RAM for up to 20 seconds and saves the new profile only after getting an IP address on that network. On failure it returns to the previous profile and leaves Bluetooth available.
 4. Wait for two arcs over the dot on the OLED and check the readings in the browser. USB reports numeric Wi-Fi disconnect reasons and the count of scanned networks. It omits network names and passwords.
 
+If the scan lists a network but joining times out, check the signal as measured by the board. On this bench a network at −91 dBm was visible but did not connect. As a diagnostic, try a nearby 2.4 GHz WPA2 hotspot and scan again. The controller must get an IP address before it saves a new network. If the screen shows one arc, check network time and the secure server route. If it shows ×, check the local Wi-Fi link first.
+
 ## Pair online
 
 1. On a new phone or laptop open [the same panel](https://frigate.polzaoil.ru:5443/agitator/) and select **Через интернет**. This option is available when the server has fresh telemetry. The browser can be on a different network and needs no Bluetooth.

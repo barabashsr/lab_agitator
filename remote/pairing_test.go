@@ -52,6 +52,7 @@ func TestOnlinePairing(t *testing.T) {
 	bad := `{"mode":"online","code":"013"}`
 	api(t, b, "state", "", nil, 401)
 	api(t, b, "wifi", "{}", nil, 401)
+	api(t, b, "link", "{}", nil, 401)
 	offerCode(b, "012", true)
 	api(t, b, "pair", good, nil, 409)
 	offerCode(b, "012", false)
@@ -79,6 +80,11 @@ func TestOnlinePairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	api(t, b, "state", "", c, 200)
+	api(t, b, "link", `{"challenge":"0123456789abcdef01234567"}`, c, 400)
+	link := api(t, b, "link", `{"challenge":"00000000000000000000000000000000"}`, c, 200)
+	if !strings.Contains(link.Body.String(), hex.EncodeToString(b.access.mac("CTRL", make([]byte, 16)))) {
+		t.Fatal("wrong direct key")
+	}
 	var list []Browser
 	w = api(t, b, "devices", "", c, 200)
 	if json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 1 || !list[0].Current {
@@ -86,6 +92,7 @@ func TestOnlinePairing(t *testing.T) {
 	}
 	api(t, b, "revoke", fmt.Sprintf(`{"id":%q}`, list[0].ID), c, 200)
 	api(t, b, "state", "", c, 401)
+	api(t, b, "link", `{"challenge":"00000000000000000000000000000000"}`, c, 401)
 }
 func TestBluetoothPairing(t *testing.T) {
 	b := testBridge(t)
