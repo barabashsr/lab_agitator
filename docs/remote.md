@@ -39,9 +39,13 @@ If the scan lists a network but joining times out, check the signal as measured 
 
 ## Pair online
 
-1. On a new phone or laptop open [the same panel](https://frigate.polzaoil.ru:5443/agitator/) and select **Через интернет**. This option is available when the server has fresh telemetry. The browser can be on a different network and needs no Bluetooth.
-2. At the stopped controller, highlight **PRESETS** on the main screen. From RPM turn one click counterclockwise. **Hold** the knob for two seconds and release. A short click would open the preset menu.
-3. Read the three digits from the OLED or ask someone there to read them to you privately. Enter them in the browser within two minutes. Click the knob to cancel. A press of Start/Stop during pairing only dismisses the screen. Each attempt consumes the code. Each new browser needs a fresh code.
+1. Leave the controller **STOPPED** on its main screen, outside any editor or menu. End a paused run before requesting a code.
+2. On the new phone or laptop open [the panel](https://frigate.polzaoil.ru:5443/agitator/) and tap **Через интернет**. The browser can be on another network. The device shows the three digits automatically. No Bluetooth or encoder action is needed.
+3. Enter the digits in the requesting browser promptly. They are valid for just under two minutes and one guess. If the person pairing is remote, verify that they just requested the code before giving it to them privately. **Every paired browser can start motion and revoke other browsers.** A code appearing unexpectedly can be dismissed with an encoder click. A press of Start/Stop during pairing also dismisses the screen and consumes the press.
+
+Only one automatic request is active at a time. An authenticated control operation can dismiss this screen. The panel limits automatic requests to three per ten minutes until a successful pairing. After three wrong automatic guesses, use local Bluetooth or the manual method to pair successfully. The limits are held in memory and reset on service restart.
+
+For manual pairing, highlight **PRESETS** on the stopped controller without opening the menu. Hold the encoder for two seconds, then release. Enter this code in the online form. This method also works when the firmware predates automatic display.
 
 The [OLED indicator](controls.md#connection-indicator) shows × when Wi-Fi is down, one arc over a dot when Wi-Fi has an IP address, and two arcs when MQTT connects. USB reports `mqtt=pair` with no saved network, `joining` while testing a change, `wifi` during reconnect, `clock` during time sync, `broker` during the secure handshake and `online` on connection. The network needs DHCP, DNS, NTP to `pool.ntp.org` on UDP 123 and outbound TLS to `frigate.polzaoil.ru` on TCP 5443.
 
@@ -53,13 +57,13 @@ An existing Bluetooth connection checks access every 20 seconds when the server 
 
 ## Operation
 
-- **Пуск**, **Пауза**, **Продолжить**, **Стоп и сброс** and **Применить** send commands with one tap over either connection. **Пуск** starts with the speed and duration in the editor. Starting and resuming require a nonzero speed.
-- The slider covers −99.9 to +99.9 RPM. Use **−** and **+** for 0.1 RPM steps, **Реверс** to change the sign or **Обнулить** for zero. You can also type a value.
+- **Пуск**, **Пауза**, **Продолжить** and **Стоп и сброс** send commands with one tap over either connection. **Пуск** starts with the speed and duration in the editor. Starting and resuming require a nonzero speed.
+- The slider covers −99.9 to +99.9 RPM. Use **−** and **+** for 0.1 RPM steps, **Реверс** to change the sign or **Обнулить** for zero. The ± buttons zoom the slider to a 5 RPM window. **Вся шкала** restores the full range. **Точно · 0,1** zooms around the current value. Switching scales alone sends nothing. You can also type a value.
 - Swipe each timer column vertically, tap a neighbouring number or type two digits. Hours wrap at 99, minutes and seconds at 59, independently. The shortcuts add one minute, five minutes or one hour, up to 99:59:59. **∞** sets 00:00:00 for continuous operation.
-- Adjusting these controls only edits the form. Tap **Применить** or **Пуск** to send the edited values.
+- **Edits take effect automatically**, including during a run. Release the slider or roller to send the final value. Confirm typing with Enter or leave the field. The speed field accepts a decimal comma or point. A 200 ms delay groups quick taps. Watch the top readouts for the device response. A stopped agitator stays stopped when you edit a setting.
 - **Пауза** freezes the run. **Продолжить** uses the actual device setting. **Стоп и сброс** stops pulses and restores the full interval. A local press, timeout, watchdog or loss of the OLED still takes precedence.
-- **Применить** changes the current values, including while running. Speed zero leaves the timer advancing in PLAY. The speed field accepts a decimal comma or point. Changing duration restarts interval progress. **Отменить правки** restores the latest device values in the form.
-- **Загрузить** stops any current run and restores the chosen slot. **Сохранить** stores the device settings in P1–P10, replacing that slot. Apply edited values first. Both operations still ask for confirmation.
+- Speed zero leaves the timer advancing in PLAY. Changing duration restarts interval progress. The browser keeps only the latest finished edit while a previous update awaits acknowledgement. Stop cancels unsent changes. Lost contact, a failed command or a change of connection discards them too.
+- **Загрузить** stops any current run and restores the chosen slot. **Сохранить** stores the device settings in P1–P10, replacing that slot. Wait for edited values to reach the controller first. Both operations still ask for confirmation.
 - Check for controller confirmation. A timeout is indeterminate. Inspect the panel before retrying. While the local operator is editing or using a menu, finish that action before sending a new configuration or start.
 - **If contact is lost, the ESP32 continues independently.** A timed run stops at expiry. Continuous mode can continue indefinitely. Without live readings, controls lock and any displayed values are historical. Reconnection never starts a run by itself.
 
@@ -75,9 +79,11 @@ For [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth), t
 
 The direct control characteristic uses a random connection challenge and a separate derived key. Each snapshot authenticates the browser request nonce. Commands and snapshots use distinct AES-GCM associated data. A local command carries the connection ID, sample sequence, revision and board uptime. The controller applies the same command checks as for MQTT, with separate acknowledgements and a shared revision. Neither path bypasses the display watchdog or local controls.
 
-The [private mTLS profile](mqtt.md) remains available for a future lab installation. It only publishes observations. The USB-installed remote profile replaces that profile and subscribes only to `lab/v1/agitator/agitator-01/command`. It adds `revision`, `ack`, `result` and `slots` to v1 state. Each slot contains null or a pair of signed tenths of RPM and duration seconds. The browser never connects directly to MQTT.
+The [private mTLS profile](mqtt.md) remains available for a future lab installation. It only publishes observations. The USB-installed remote profile replaces that profile and subscribes only to `lab/v1/agitator/agitator-01/command`. It adds `reveal`, `revision`, `ack`, `result` and `slots` to v1 state. Each slot contains null or a pair of signed tenths of RPM and duration seconds. The browser never connects directly to MQTT.
 
-Commands use QoS 0 with no retention or retries. The server requires fresh device state and an authenticated request matching the current boot and revision. It sends a space-separated boot ID, observed sequence, revision, observed uptime, action, speed, duration and slot. The controller checks the boot, increasing sequence and a 4500 ms monotonic lifetime. Panel activity invalidates previous revisions except for stop. A following state acknowledges the request sequence and result. The application cannot guarantee delivery or serve as an emergency stop.
+An unpaired browser can POST to `/api/reveal` with the same origin and header checks as pairing. The server sends only a fixed `reveal 0 0 0` request with the current boot, sequence, revision and uptime. The ESP32 accepts it only on the MQTT path when stopped, idle and outside menus. It replies on the pair topic with the request sequence and three digits. An HttpOnly claim cookie binds the request to its browser. The session endpoint reports readiness to that browser without ever returning digits. A manual code from the encoder still uses the original three-digit message.
+
+Motor commands use QoS 0 with no retention or retries. The server requires fresh device state and an authenticated request matching the current boot and revision. It sends a space-separated boot ID, observed sequence, revision, observed uptime, action, speed, duration and slot. The controller checks the boot, increasing sequence and a 4500 ms monotonic lifetime. Panel activity invalidates previous revisions except for stop. A following state acknowledges the request sequence and result. The application cannot guarantee delivery or serve as an emergency stop.
 
 ## Reproduce the installation
 

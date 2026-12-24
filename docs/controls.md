@@ -26,7 +26,7 @@ The small symbol between STOPPED, PLAY or PAUSED and the right-hand title shows 
 | One arc over a dot | Wi-Fi has an IP address. Waiting for the clock or server |
 | Two arcs over a dot | MQTT connected. Check the browser for a fresh reading |
 
-For a new phone use [Bluetooth pairing](remote.md#pair-an-android-phone) at any time. To add a remote browser, highlight PRESETS while stopped and hold the encoder for two seconds. Enter the three OLED digits in the browser. The display counts down for up to two minutes. Click the encoder to cancel. A press of Start/Stop during pairing dismisses the code and consumes the press.
+For a new phone use [Bluetooth pairing](remote.md#pair-an-android-phone) at any time. To [add a remote browser](remote.md#pair-online), leave the stopped controller on the main screen and tap **Через интернет** on that browser. The OLED displays a code automatically. For manual pairing highlight PRESETS while stopped and hold the encoder for two seconds. Enter the three OLED digits in the browser. The display counts down for up to two minutes. Click the encoder to cancel. A press of Start/Stop during pairing dismisses the code and consumes the press.
 
 ## Remembering settings
 
