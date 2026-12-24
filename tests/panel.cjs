@@ -150,7 +150,7 @@ let c;try {
  const sub=await c.subscribeAsync(base+'command');assert.equal(sub[0].qos,0);
  const s={v:1,device,boot:'feed000000000001',revision:1,ack:0,seq:0,state:'stopped',oled_ok:true,nvs_ok:true,run:0,temp_c:null,interval_elapsed_ms:0,active_ms:0,pulses:0,presets:1,rpm_tenths:-219,duration_s:410,slots:[[2,40],...Array(9).fill(null)]};
  function sample(){s.ts_ms=Date.now();s.uptime_ms=++s.seq*1000;c.publish(base+'state',JSON.stringify(s))}
- let messages=0;
+ let messages=0,delaySet=false;
  let reveals=0;
  s.reveal=true;
  c.on('message',(topic,p,pk)=>{
@@ -175,6 +175,11 @@ let c;try {
   else if(action==='load'){[s.rpm_tenths,s.duration_s]=s.slots[+slot-1]}
   else if(action==='set'){s.rpm_tenths=+rpm;s.duration_s=+seconds}
   else throw Error(action);
+  if(delaySet&&action==='set'){
+   delaySet=false;
+   setTimeout(()=>{s.ack=+seq;s.result='ok';s.revision++;if(!local)sample()},650);
+   return;
+  }
   s.ack=+seq;s.result='ok';s.revision++;if(!local)sample()
  }
  sample();const interval=setInterval(sample,1000);interval.unref();
@@ -207,15 +212,28 @@ let c;try {
   for(let j=0;j<100 && previous===messages;j++)await page.waitForTimeout(30);assert(messages>previous, id+' missing');await page.waitForFunction(()=>document.querySelector('#message').textContent.startsWith('Команда выполнена'),null,{timeout:6500})
  }
  async function exercise(){
+  const settled=()=>page.waitForFunction(()=>document.querySelector('#sync').textContent==='Применяются сразу',null,{timeout:7500});
+  assert.equal(await page.locator('#set').count(),0);
   const thumb=()=>page.locator('#speedRange').evaluate(el=>
    (el.getBoundingClientRect().width-24)*(el.value-el.min)/(el.max-el.min));
   await page.fill('#rpm','0,3');
+  await page.waitForTimeout(300);assert.equal(messages,0);
   const startX=await thumb();
   await page.click('#less');assert.equal(await page.inputValue('#rpm'),'0,2');
   const lowerX=await thumb();assert(startX-lowerX>3);
   assert.equal(await page.getAttribute('#fineScale','aria-pressed'),'true');
   await page.click('#more');assert(await thumb()-lowerX>3);
+  await settled();assert.equal(s.rpm_tenths,3);assert.equal(messages,1);
   await page.click('#fullScale');assert.equal(await page.getAttribute('#speedRange','max'),'999');
+  await page.waitForTimeout(300);assert.equal(messages,1);
+  const bar=await page.locator('#speedRange').boundingBox();
+  await page.mouse.move(bar.x+bar.width/2,bar.y+bar.height/2);
+  await page.mouse.down();await page.mouse.move(bar.x+bar.width*.75,bar.y+bar.height/2,{steps:10});
+  await page.waitForTimeout(350);assert.equal(messages,1);
+  const finalRPM=Number(await page.inputValue('#speedRange'));
+  await page.mouse.up();await settled();assert.equal(s.rpm_tenths,finalRPM);assert(finalRPM>400);
+  assert.equal(messages,2);
+  await page.fill('#rpm','0,3');
   await page.click('#reverse');assert.equal(await page.inputValue('#rpm'),'-0,3');
   await page.click('#zeroSpeed');assert.equal(await page.inputValue('#speedRange'),'0');
   await page.focus('#speedRange');
@@ -223,11 +241,15 @@ let c;try {
   await page.click('button[data-add="0"]');await page.click('button[data-add="300"]');
   assert.equal(await page.inputValue('#minutes'),'05');
   await page.click('button[data-add="0"]');
+  await settled();assert.equal(s.duration_s,0);
+  const beforeDrag=messages;
   const field=page.locator('#seconds');
   await field.scrollIntoViewIfNeeded();
   const box=await field.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
   await page.mouse.move(x,y);await page.mouse.down();
-  await page.mouse.move(x,y-46,{steps:10});await page.mouse.up();
+  await page.mouse.move(x,y-46,{steps:10});
+  await page.waitForTimeout(300);assert.equal(messages,beforeDrag);
+  await page.mouse.up();await settled();assert.equal(s.duration_s,2);
   assert.equal(await field.inputValue(),'02');
   const touch=await page.context().newCDPSession(page);
   for(const [type,offset] of [['touchStart',0],['touchMove',20],['touchMove',45],['touchEnd',0]]){
@@ -239,17 +261,32 @@ let c;try {
   assert.equal(await page.inputValue('#hours'),'99');
   await page.click('.roller:first-child button[data-step="1"]');
   await page.fill('#seconds','09');await page.click('.roller:last-child button[data-step="1"]');
-  await page.waitForTimeout(1100);
+  await settled();
   assert.equal(await page.inputValue('#seconds'),'10');
-  assert.equal(messages,0);
+  assert.equal(s.duration_s,10);assert.equal(s.rpm_tenths,3);assert.equal(s.state,'stopped');
   await click('toggle',false);assert.equal(s.rpm_tenths,3);assert.equal(s.duration_s,10);
+  const beforeTaps=messages;
+  for(let i=0;i<4;i++)await page.click('#more');
+  await settled();assert.equal(messages,beforeTaps+1);assert.equal(s.rpm_tenths,7);
+  assert.equal(s.duration_s,10);assert.equal(s.state,'playing');
+  delaySet=true;
+  await page.click('#more');
+  await page.waitForFunction(()=>document.querySelector('#sync').textContent==='Отправка…');
+  await page.click('#more');await page.click('#more');
+  await settled();assert.equal(s.rpm_tenths,10);assert.equal(messages,beforeTaps+3);
+  await page.click('button[data-add="60"]');await settled();assert.equal(s.duration_s,70);
+  await page.click('#reverse');await settled();assert.equal(s.rpm_tenths,-10);
   await click('toggle',false);assert.equal(s.state,'paused');
   await click('toggle',false);assert.equal(s.state,'playing');
-  await click('stop',false); assert.equal(s.state,'stopped');
+  const beforeStop=messages;
+  await page.click('#less');await click('stop',false);assert.equal(s.state,'stopped');
+  await page.waitForTimeout(300);assert.equal(messages,beforeStop+1);
   await page.selectOption('#slots','10');await click('save',true);
   await page.selectOption('#slots','1');await click('load',true);
-  await page.fill('#rpm','0.5');await click('set',false);assert.equal(s.rpm_tenths,5);
-  assert.equal(messages,7);
+  await page.fill('#rpm','0.5');await page.press('#rpm','Enter');await settled();assert.equal(s.rpm_tenths,5);
+  const beforeInvalid=messages;
+  await page.fill('#seconds','78');await page.press('#seconds','Enter');await page.waitForTimeout(300);
+  assert.equal(messages,beforeInvalid);assert.equal(await field.inputValue(),'40');
  }
  await exercise();
  clearInterval(interval);await c.endAsync();
@@ -268,9 +305,11 @@ let c;try {
  await page.waitForFunction(()=>document.querySelector('#age').textContent.startsWith('Bluetooth'),null,{timeout:5500});
  await page.context().setOffline(true);
  await exercise();
- assert.equal(messages,7);
+ const beforeClose=messages;
+ await page.click('#more');
  await page.click('#direct');
  await page.waitForFunction(()=>document.querySelector('#toggle').disabled,null,{timeout:3000});
+ await page.waitForTimeout(300);assert.equal(messages,beforeClose);
  console.log('Direct encrypted BLE status, all seven commands with no HTTP or MQTT, and disconnect lock passed.');
 }finally{if(c?.connected)c.end(true);await browser.close()}
 })().then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});

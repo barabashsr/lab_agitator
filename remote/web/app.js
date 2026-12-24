@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let paired=false,current=null,online=false,dirty=false,waiting=null,polling=false,confirming=null,sending=false;
+let paired=false,current=null,online=false,waiting=null,polling=false,confirming=null;
 const timeString=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(i=>String(i).padStart(2,'0')).join(':');
 const rpmString=n=>((n>0?'+':'')+(n/10).toFixed(1).replace('.',','));
 const notify=t=>$('message').textContent=t;
@@ -9,7 +9,7 @@ function errorText(e){
 }
 function lock(){
  $('setup').close();$('devices').close();closeBluetooth();
- paired=false;current=waiting=confirming=null;online=dirty=false;
+ paired=false;current=waiting=confirming=null;online=false;discardEdit();
  $('check').close();$('panel').hidden=$('browsers').hidden=true;$('login').hidden=false;
  back();
 }
@@ -156,7 +156,7 @@ async function listDevices(){
 }
 $('browsers').onclick=()=>{$('devices').showModal();listDevices()};
 $('closeDevices').onclick=()=>$('devices').close();
-// Edits stay local until Start or Apply. Work in integer tenths and seconds.
+// Preview partial input locally. Send only completed changes, in integer tenths and seconds.
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const pad=n=>String(n).padStart(2,'0');
 const wheels=[...document.querySelectorAll('.roller')];
@@ -192,7 +192,7 @@ function writeSpeed(n){
  $('rpm').value=(n/10).toFixed(1).replace('.',',');
  displaySpeed(n);
 }
-function editSpeed(n){dirty=true;writeSpeed(n)}
+function editSpeed(n){writeSpeed(n);commitEdit()}
 function nudge(delta){
  const n=readSpeed()??+slider.value;
  // Keep the thumb near its previous position as the scale zooms in.
@@ -206,14 +206,18 @@ for(const id of ['fullScale','fineScale'])$(id).onclick=()=>{
  displaySpeed(n);
 };
 $('rpm').onfocus=e=>e.target.select();
-$('rpm').oninput=()=>{dirty=true;const n=readSpeed();if(n!==null)displaySpeed(n)};
-$('rpm').onblur=()=>{const n=readSpeed();if(n!==null)writeSpeed(n)};
+$('rpm').oninput=()=>{preview();const n=readSpeed();if(n!==null)displaySpeed(n)};
+$('rpm').onblur=()=>{const n=readSpeed();if(n!==null)writeSpeed(n);finishTyping()};
 $('rpm').onkeydown=e=>{
+ if(e.key==='Enter')return e.target.blur();
  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
   e.preventDefault();nudge(e.key==='ArrowUp'?1:-1);
  }
 };
-$('speedRange').oninput=e=>editSpeed(Number(e.target.value));
+slider.oninput=()=>{writeSpeed(Number(slider.value));preview()};
+// Returning to the original value can end a drag without firing change.
+slider.onchange=slider.onpointerup=()=>{if(dirty)commitEdit()};
+slider.onpointercancel=reset;
 $('less').onclick=()=>nudge(-1);
 $('more').onclick=()=>nudge(1);
 $('reverse').onclick=()=>editSpeed(-(readSpeed()??0));
@@ -245,22 +249,24 @@ function writeTime(seconds){
 for(const button of document.querySelectorAll('[data-add]')){
  button.onclick=()=>{
   const delta=Number(button.dataset.add);
-  dirty=true;
   writeTime(delta?Math.min(359999,(readTime()??0)+delta):0);
+  commitEdit();
  };
 }
 for(const wheel of wheels){
  const dial=wheel.querySelector('.dial'),field=wheel.querySelector('input');
  const count=Number(wheel.dataset.max)+1;
- function move(delta){
+ function move(delta,dragging=false){
   const base=Number(field.value)||0;
   field.value=pad(((base+delta)%count+count)%count);
-  dirty=true;showTime();
+  showTime();
+  if(dragging)preview();else commitEdit();
  }
  field.onfocus=()=>field.select();
- field.oninput=()=>{field.value=field.value.replace(/\D/g,'');dirty=true;showTime()};
- field.onblur=()=>{if(field.value&&Number(field.value)<count)field.value=pad(Number(field.value));showTime()};
+ field.oninput=()=>{field.value=field.value.replace(/\D/g,'');preview();showTime()};
+ field.onblur=()=>{if(field.value&&Number(field.value)<count)field.value=pad(Number(field.value));showTime();finishTyping()};
  field.onkeydown=e=>{
+  if(e.key==='Enter')return field.blur();
   if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
   e.preventDefault();move(e.key==='ArrowUp'?1:-1);
  };
@@ -284,31 +290,73 @@ for(const wheel of wheels){
    if(document.activeElement===field)field.blur();
    skipClick=true;
   }
-  move(steps-drag.steps);drag.steps=steps;
+  move(steps-drag.steps,true);drag.steps=steps;
  });
- const release=()=>{drag=null};
+ const release=e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  drag=null;
+  if(!skipClick||!dirty)return;
+  if(e.type==='pointerup')commitEdit();else reset();
+ };
  for(const event of ['pointerup','pointercancel','lostpointercapture'])dial.addEventListener(event,release);
  dial.addEventListener('click',e=>{
   if(skipClick&&e.detail){e.preventDefault();skipClick=false;return}
   if(e.target.dataset.step)move(Number(e.target.dataset.step));
  });
 }
-function reset(){
- if(!current)return;
- writeSpeed(current.rpm_tenths);
- writeTime(current.duration_s);
- dirty=false;
+// Keep at most one newer edit while the device acknowledges a SET. Never
+// retry a failed write or carry a draft over to a different connection.
+let dirty=false,editTimer,readyAt=0;
+function discardEdit(){
+ clearTimeout(editTimer);dirty=false;readyAt=0;
 }
-$('revert').onclick=reset;
+function reset(){
+ discardEdit();
+ if(current){
+  writeSpeed(current.rpm_tenths);
+  writeTime(current.duration_s);
+ }
+ buttons();
+}
+function preview(){
+ discardEdit();
+ dirty=online&&!$('editor').disabled;
+ buttons();
+}
+function finishTyping(){
+ if(dirty&&!readyAt)commitEdit();
+}
+function commitEdit(){
+ preview();
+ if(!dirty)return;
+ if(readSpeed()===null||readTime()===null){
+  reset();return notify('Изменения отменены. Проверьте скорость и время.');
+ }
+ readyAt=Date.now()+200;
+ editTimer=setTimeout(flushEdit,200);
+}
+function flushEdit(){
+ if(!dirty||!readyAt||waiting)return;
+ if(!online||document.hidden||Date.now()-readyAt>4500)return reset();
+ if(Date.now()<readyAt){
+  clearTimeout(editTimer);editTimer=setTimeout(flushEdit,readyAt-Date.now());return;
+ }
+ if(readSpeed()===current.rpm_tenths&&readTime()===current.duration_s)return reset();
+ prepare('set');
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)reset()});
 function buttons(){
- const blocked=!online||sending||!!waiting;
- for(const id of ['set','toggle','load','save'])$(id).disabled=blocked;
+ const blocked=!online||!!waiting;
+ $('toggle').disabled=blocked;
+ $('editor').disabled=!online||!!(waiting&&waiting.action!=='set');
+ $('sync').textContent=!online?'Нет связи':dirty?'Изменение…':waiting?.action==='set'?'Отправка…':'Применяются сразу';
+ $('sync').dataset.pending=dirty||waiting?.action==='set'?'yes':'no';
  $('stop').disabled=!online||current?.state==='stopped';
  $('wifi').disabled=online&&current?.state!=='stopped';
- if(!current)return;
+ if(!current){$('load').disabled=$('save').disabled=true;return}
  $('toggle').textContent=({playing:'Пауза',paused:'Продолжить',stopped:'Пуск'})[current.state];
- $('load').disabled=blocked||!current.slots?.[$('slots').selectedIndex];
- $('save').disabled=blocked||!current.nvs_ok;
+ $('load').disabled=blocked||dirty||!current.slots?.[$('slots').selectedIndex];
+ $('save').disabled=blocked||dirty||!current.nvs_ok;
 }
 $('slots').onchange=buttons;
 function draw(data){
@@ -319,7 +367,11 @@ function draw(data){
  $('age').textContent=s?(link?'Bluetooth · ':'Сервер · ')+new Date(data.received).toLocaleTimeString('ru-RU'):'Нет данных';
  if(s){
   const reboot=current?.boot!==s.boot;
-  if(reboot){dirty=false;waiting=null}
+  if(reboot){discardEdit();waiting=null}
+  if(dirty&&!waiting&&current?.revision!==s.revision){
+   discardEdit();
+   notify('Параметры изменились на мешалке. Правки отменены.');
+  }
   current=s;
   $('speed').textContent=rpmString(s.rpm_tenths);
   $('timerLabel').textContent=!s.duration_s?'Прошло':s.state==='stopped'?'Длительность':'Осталось';
@@ -327,20 +379,35 @@ function draw(data){
   $('progress').value=s.duration_s?s.interval_elapsed_ms/(1000*s.duration_s):0;
   $('probe').textContent=s.temp_c==null?'Нет датчика':s.temp_c.toFixed(1).replace('.',',')+' °C';
   $('run').textContent='Запуск '+s.run+' · '+s.presets+'/10 программ';
-  if(!dirty&&(reboot||!document.activeElement?.matches('#rpm,.dial input')))reset();
   (s.slots||[]).forEach((v,i)=>{
     const text='P'+(i+1)+'   '+(v?rpmString(v[0])+' об/мин   '+timeString(v[1]):'Свободно');
     if(!$('slots').options[i])$('slots').add(new Option(text,i+1));
     else if($('slots').options[i].text!==text)$('slots').options[i].text=text;
   });
  }
- if(!online)notify(s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к Wi-Fi.');
+ if(!online){
+  discardEdit();waiting=null;
+  notify(s?'Показаны последние данные. Управление недоступно.':'Ждём подключения мешалки к Wi-Fi.');
+ }
  else if(waiting&&s.ack===waiting.seq){
-  notify(s.result==='ok'?'Команда выполнена.':({panel:'Завершите настройку на мешалке.',stale:'Данные устарели. Проверьте параметры.',invalid:'Проверьте параметры команды.',storage:'Не удалось сохранить программу.'})[s.result]||'Контроллер отклонил команду.');
-  if(s.result==='ok'&&['load','set','start'].includes(waiting.action))reset();
+  const done=waiting;
   waiting=null;
- }else if(waiting&&Date.now()-waiting.time>6000){notify('Нет подтверждения. Проверьте состояние мешалки перед повторной попыткой.');waiting=null}
+  if(s.result!=='ok'){
+   discardEdit();
+   notify(({panel:'Завершите настройку на мешалке.',stale:'Данные устарели. Проверьте параметры.',invalid:'Проверьте параметры команды.',storage:'Не удалось сохранить программу.'})[s.result]||'Контроллер отклонил команду.');
+  }else if(done.action==='set'&&dirty&&
+           (s.revision!==done.revision+1||s.rpm_tenths!==done.rpm||s.duration_s!==done.seconds)){
+   discardEdit();notify('Параметры изменились на мешалке. Правки отменены.');
+  }else{
+   notify(done.action==='set'?'Параметры применены.':'Команда выполнена.');
+   if(dirty&&readyAt)flushEdit();
+  }
+ }else if(waiting&&Date.now()-waiting.time>6000){
+  notify('Нет подтверждения. Проверьте состояние мешалки перед повторной попыткой.');
+  waiting=null;discardEdit();
+ }
  else if(!waiting&&/Ждём подключения|Показаны последние|Связь потеряна|Ожидание связи/.test($('message').textContent))notify('');
+ if(s&&!dirty&&!waiting&&(readSpeed()!==s.rpm_tenths||readTime()!==s.duration_s))reset();
  buttons();
 }
 async function request(path,body){
@@ -358,7 +425,7 @@ async function poll(){
   const data=active?await enqueue(active,()=>readDirect(active)):await request('state');
   if(!paired||link!==active)return;
   draw(data);
- }catch(e){if(paired&&link===active){online=false;buttons();$('status').textContent='Связь потеряна';$('status').dataset.live='no';notify('Связь потеряна. Проверьте вращение на месте.');$('error').textContent=errorText(e)}}
+ }catch(e){if(paired&&link===active){online=false;waiting=null;reset();$('status').textContent='Связь потеряна';$('status').dataset.live='no';notify('Связь потеряна. Проверьте вращение на месте.');$('error').textContent=errorText(e)}}
  finally{polling=false}
 }
 function prepare(action){
@@ -372,24 +439,30 @@ function prepare(action){
  }
  if(action!=='load'&&action!=='save')return send(body);
  body.slot=Number($('slots').value);
- const detail=action==='save'?'Записать текущие параметры мешалки в P'+body.slot+' с заменой программы. Несохранённые правки формы не войдут в программу.':'Остановить мешалку и загрузить P'+body.slot+'.';
+ const detail=action==='save'?'Записать текущие параметры мешалки в P'+body.slot+' с заменой программы.':'Остановить мешалку и загрузить P'+body.slot+'.';
  $('question').textContent=action==='load'?'Загрузить программу?':'Сохранить программу?';
  $('details').textContent=detail;confirming=body;$('check').returnValue='cancel';$('check').showModal();
 }
 $('check').onclose=()=>{if(confirming&&$('check').returnValue==='yes')send(confirming);confirming=null};
 async function send(body){
  if(!online||body.boot!==current.boot||body.revision!==current.revision)return notify('Параметры изменились. Проверьте их и повторите попытку.');
- sending=true;buttons();notify('Отправка команды…');
+ if(waiting&&body.action!=='stop')return;
+ discardEdit();
+ const pending={...body,seq:null,time:Date.now()};
+ waiting=pending;
+ buttons();notify('Отправка команды…');
  const active=link,sample=current;
  try{
-  const response=active?await enqueue(active,()=>writeDirect(active,body,sample)):await request('command',body);
-  if(link!==active)return;
-  waiting={seq:response.seq,action:body.action,time:Date.now()};notify('Ждём подтверждения…')}
- catch(e){notify(errorText(e)+' Проверьте мешалку перед повторной попыткой.')}
- finally{sending=false;buttons();poll()}
+  const response=active?await enqueue(active,()=>waiting===pending&&writeDirect(active,body,sample)):await request('command',body);
+  if(waiting!==pending||link!==active)return;
+  pending.seq=response.seq;notify('Ждём подтверждения…');
+ }catch(e){
+  if(waiting!==pending)return;
+  waiting=null;reset();notify(errorText(e)+' Проверьте мешалку перед повторной попыткой.');
+ }finally{buttons();poll()}
 }
 $('toggle').onclick=()=>prepare(({stopped:'start',playing:'pause',paused:'resume'})[current.state]);
-for(const id of ['load','save','stop','set'])$(id).onclick=()=>prepare(id);
+for(const id of ['load','save','stop'])$(id).onclick=()=>prepare(id);
 setInterval(poll,1000);
 
 // Wi-Fi commissioning stays local to the phone and ESP32. Only a random challenge goes to the server.
@@ -400,7 +473,7 @@ let bleDevice,channel,session=0;
 // Serialize ATT reads and writes. A direct command is never retried via MQTT.
 let link=null;
 function resetTransport(){
- current=waiting=confirming=null;online=dirty=false;
+ current=waiting=confirming=null;online=false;discardEdit();
  $('check').close();buttons();
  $('status').textContent='Подключение';$('status').dataset.live='no';
  $('age').textContent='';

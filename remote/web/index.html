@@ -50,7 +50,8 @@
 <div class="grid controls"><button id="toggle" class="primary" disabled>Пуск</button><button id="stop" disabled>Стоп и сброс</button></div>
 <p id="message" role="status">Ожидание связи с мешалкой</p>
 <section class="settings">
-<div class="split"><h2>Параметры</h2><button class="link" id="revert">Отменить правки</button></div>
+<div class="split"><h2>Параметры</h2><span id="sync" role="status">Нет связи</span></div>
+<fieldset id="editor" aria-label="Параметры мешалки" disabled>
 <div class="split rpmRow">
 <label for="rpm">Скорость<small>об/мин</small></label>
 <div class="stepper">
@@ -103,7 +104,7 @@
 <button type="button" data-add="0" aria-label="Без таймера">∞</button>
 </div>
 <p id="timeNote">Изменение времени запускает отсчёт заново.</p>
-<button id="set" disabled>Применить</button></section>
+</fieldset></section>
 <section>
 <h2>Программы</h2>
 <label><select aria-label="Программа" id="slots"></select></label>

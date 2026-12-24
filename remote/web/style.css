@@ -40,8 +40,12 @@
 .instrument progress{margin:12px 0}
 .controls{margin:0 0 8px}
 #message{font-size:13px;margin:6px 0}
-#message:empty{display:none}
+#message:empty{display:block}
 .settings{padding:14px 18px 18px}
+#editor{border:0;min-width:0;margin:0;padding:0}
+#editor:disabled{opacity:.6}
+#sync{font-size:13px;font-weight:550;color:#6ce4cc}
+#sync[data-pending=yes]{color:#ffcf80}
 .settings h3,.rpmRow label{margin:0;font:600 16px/1.35 system-ui;color:#edf3f7}
 .rpmRow label small{display:block;font-weight:400;font-size:12px}
 .rpmRow{margin-top:12px}
@@ -74,7 +78,7 @@
 .dial input:focus{cursor:text}
 .shortcuts{display:grid;grid-template-columns:1fr 1fr 1fr .75fr;margin-top:12px}
 .shortcuts button:last-child{font-size:23px;line-height:1}
-#timeNote{font-size:12px;margin:10px 0 12px}
+#timeNote{font-size:12px;margin:10px 0 0}
 #install{width:100%;margin-top:15px}
 @media(max-width:375px){
  main{padding:14px 12px 30px}
