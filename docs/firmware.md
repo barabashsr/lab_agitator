@@ -10,6 +10,14 @@ source ../esp/v5.4/esp-idf/export.sh
 idf.py -G 'Unix Makefiles' build
 ```
 
+When upgrading a pre-MQTT checkout, an existing `sdkconfig` may retain the old partition table and TLS defaults. Generate a fresh configuration without overwriting the old one.
+
+```bash
+idf.py -G 'Unix Makefiles' -DSDKCONFIG="$PWD/build/sdkconfig-lab" -DAGITATOR_DEVKIT=OFF reconfigure build
+```
+
+Confirm `CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"` and `CONFIG_MBEDTLS_HAVE_TIME_DATE=y` in the active configuration. Use the same `-DSDKCONFIG` option on subsequent builds with this file.
+
 The first build needs registry access for Espressif's [1-Wire bus](https://components.espressif.com/components/espressif/onewire_bus) and [DS18B20](https://components.espressif.com/components/espressif/ds18b20) drivers. Versions are pinned in [the component manifest](../main/idf_component.yml) and [lock file](../dependencies.lock). If your shell previously disabled the component manager, enable it as above and run `idf.py reconfigure` before building.
 
 Unix Makefiles works with installed CMake and make without Ninja. On another computer source that installation's ESP-IDF 5.4 export script. The default [SuperMini wiring](wiring.md#all-connections) uses GPIO0/1 for the OLED, 3/4 for STEP/DIR, 5/6/7 and 10 for controls, and 20 for the optional probe. Check the wiring before replacing an older build, especially the new Start/Stop assignment on GPIO10.
@@ -32,6 +40,8 @@ Disconnect motor power and leave USB connected. The standard build produces a bo
 If several boards are connected, specify the correct current port as the second argument, for example `./tools/device.sh flash /dev/cu.usbmodem1101`. The helper first looks in the active IDF Python environment, then the locally discovered Python 3.14 environment, then Python 3 on PATH. It expects esptool 4.x and pyserial.
 
 The generated build/flash_args supplies the offsets. Bootloader starts at 0x0, partitions at 0x8000 and app at 0x10000. Flash uses DIO, 80 MHz, 4 MB and 460800 baud. The normal flash does not request a full erase. It replaces the existing bootloader, partition table and application. Existing data from an unrelated partition layout is not guaranteed to survive. No full erase is needed for routine updates.
+
+**The first MQTT firmware upgrade needs the new partition table.** Use the full flash command above. The [layout](../partitions.csv) keeps the existing 24 KiB settings NVS at 0x9000, expands the factory app to 2 MiB and reserves a read-only 32 KiB `labnet` NVS at 0x3F8000. Routine firmware updates preserve both data partitions. The [optional USB provisioning procedure](mqtt.md#provision-once-the-lab-is-ready) writes network credentials separately. Leave it unconfigured for offline use.
 
 If the USB port cannot open, close serial monitors and check the port with `python -m serial.tools.list_ports -v` in the IDF environment. A workspace sandbox may prohibit device access even when the port is visible. Run in an authorized local terminal or local Codex chat with command approval. For a bootloader connection failure, hold BOOT, tap RESET and release BOOT. Check the port again before retrying.
 
@@ -68,6 +78,8 @@ If the write hashes passed but the board stays in `waiting for download`, leave 
 | [display.hpp](../main/display.hpp) | Layout A, 5×7 glyphs, 128×64 one-bit page buffer |
 | [temperature.cpp](../main/temperature.cpp) and [temperature.hpp](../main/temperature.hpp) | RMT 1-Wire task, sample validity and rounding |
 | [main.cpp](../main/main.cpp) | GPIO, GPTimer interrupt, I²C display task, NVS and main loop |
+| [telemetry.hpp](../main/telemetry.hpp) and [telemetry.cpp](../main/telemetry.cpp) | Snapshot encoding, Wi-Fi, SNTP and publish-only MQTT over mutual TLS |
+| [provision.py](../tools/provision.py) | Validate and install network settings via USB or clear only the network partition |
 | [sdkconfig.defaults](../sdkconfig.defaults) | 4 MB flash, 1 kHz RTOS tick and IRAM settings |
 | [check.cpp](../tests/check.cpp) | Host-side tests of portable logic |
 
@@ -101,6 +113,7 @@ A low-priority task prints status over the [ESP-IDF secondary console](https://d
 - `state`, `rpm`, `time` and `field` show controller state and displayed values. An asterisk marks editing. `oled` shows the address of the last successful frame or `offline`. `nvs` shows whether storage opened and `presets` counts valid slots.
 - `restored=1` means startup found valid settings in `last`. `autosaves` counts successful automatic saves since boot. A minute with unchanged settings leaves the count alone.
 - `temp_c=23.5` is a sample in degrees Celsius. `temp_c=NA` means no valid sample. The idle check allows an absent probe.
+- `mqtt=unconfigured` means the network partition is blank and the radio stays off. See the [MQTT guide](mqtt.md) for Wi-Fi, clock, broker and fault states.
 - `enc` counts signed detents since boot, even without the display. `enc_bad` counts ambiguous two-bit jumps. `enc_drop` counts samples rejected by a full queue. Neither counter can detect a whole turn that produces no observed edges. `push` and `start` are 1 when pressed. A held button can remain physically pressed while its action is inhibited.
 - `step` and `dir` sample GPIO levels. On SuperMini, `en=fixed` describes the intended EN-to-ground wiring. Firmware cannot read EN or cut winding current. Only the DevKit profile reads an EN output and expects `en=1` at rest. `ms` is uptime. `ticks` counts timer callbacks and `pulses` counts STEP commands issued by the interrupt. Both counters wrap at 2³². A pin sample cannot verify waveform timing or shaft motion.
 
@@ -135,3 +148,5 @@ python -m esptool --chip esp32c3 image_info build/lab_agitator.bin
 ```
 
 Host checks exercise signed speeds, acceleration through zero, exact simulated pulse counts over a minute, button holds, quadrature bounce, timed and continuous operation, pause, live edits, preset actions and framebuffer rendering. They do not measure interrupt jitter, electrical timing, actual flash persistence or mechanical performance. Complete the [bench checklist](wiring.md) after uploading.
+
+In an activated IDF shell, the Python tests also check provisioning against simulated USB devices with different partition tables. Run the separate [loopback MQTT test](mqtt.md#test-without-a-board) to verify the sample data, TLS identities, access rules and offline will.
