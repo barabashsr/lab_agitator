@@ -307,6 +307,18 @@ let c;try {
   assert.equal(await page.inputValue('#rpm'),'-150,0');
   assert(await page.locator('#rpm').evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.equal(await page.inputValue('#speedRange'),'-1500');
+  if(c.connected){
+   const original=page.viewportSize();
+   for(const width of [320,360,375,390,412,480]){
+    await page.setViewportSize({width,height:original.height});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+     ['rpm','speed','timer'].every(id=>{
+      const el=document.getElementById(id);
+      return el.scrollWidth<=el.clientWidth;
+     })), 'speed controls overflow at '+width);
+   }
+   await page.setViewportSize(original);
+  }
   s.state='slowing';s.drive_tenths=-742;s.revision++;
   if(c.connected)sample();
   await page.waitForFunction(()=>document.querySelector('#status').textContent==='Торможение',null,{timeout:4500});
